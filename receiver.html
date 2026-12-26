@@ -1,0 +1,955 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FeedCast — TV Receiver</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #121926;
+      --surface-border: rgba(148, 163, 184, 0.14);
+      --text-primary: #f8fafc;
+      --text-secondary: #cbd5e1;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --topbar-height: 76px;
+      --safe-x: clamp(28px, 5vw, 84px);
+      --card-gap: 20px;
+
+      /* Dynamic typography scale (updated via body font-* class) */
+      --headline-size: 1.85rem;
+      --summary-size: 1.18rem;
+      --meta-size: 0.92rem;
+      --card-pad-y: 22px;
+      --card-pad-x: 28px;
+    }
+
+    body.font-small {
+      --headline-size: 1.45rem;
+      --summary-size: 1rem;
+      --meta-size: 0.84rem;
+      --card-pad-y: 18px;
+      --card-pad-x: 24px;
+      --card-gap: 16px;
+    }
+
+    body.font-medium {
+      --headline-size: 1.85rem;
+      --summary-size: 1.18rem;
+      --meta-size: 0.92rem;
+      --card-pad-y: 22px;
+      --card-pad-x: 28px;
+      --card-gap: 20px;
+    }
+
+    body.font-large {
+      --headline-size: 2.3rem;
+      --summary-size: 1.42rem;
+      --meta-size: 1.05rem;
+      --card-pad-y: 28px;
+      --card-pad-x: 34px;
+      --card-gap: 24px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    html, body {
+      margin: 0;
+      padding: 0;
+      width: 100%;
+      height: 100%;
+      overflow: hidden;
+      background-color: var(--bg);
+      color: var(--text-primary);
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, "Helvetica Neue", Arial, sans-serif;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    /* Subtle fixed top status bar */
+    .top-bar {
+      position: fixed;
+      top: 0;
+      left: 0;
+      right: 0;
+      height: var(--topbar-height);
+      padding: 0 var(--safe-x);
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 24px;
+      z-index: 20;
+      background: linear-gradient(
+        to bottom,
+        rgba(11, 15, 23, 0.97) 65%,
+        rgba(11, 15, 23, 0.78) 88%,
+        rgba(11, 15, 23, 0) 100%
+      );
+      border-bottom: 1px solid rgba(148, 163, 184, 0.08);
+      backdrop-filter: blur(8px);
+    }
+
+    .bar-left {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      min-width: 0;
+    }
+
+    .brand-dot {
+      width: 10px;
+      height: 10px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.85);
+      flex-shrink: 0;
+    }
+
+    .brand-name {
+      font-size: 1.05rem;
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      color: var(--text-primary);
+    }
+
+    .bar-divider {
+      width: 1px;
+      height: 16px;
+      background: rgba(148, 163, 184, 0.28);
+    }
+
+    .source-status {
+      font-size: 0.95rem;
+      font-weight: 500;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .demo-tag {
+      padding: 3px 9px;
+      border-radius: 999px;
+      font-size: 0.72rem;
+      font-weight: 700;
+      letter-spacing: 0.06em;
+      text-transform: uppercase;
+      color: #fde68a;
+      background: rgba(251, 191, 36, 0.14);
+      border: 1px solid rgba(251, 191, 36, 0.35);
+    }
+
+    .bar-right {
+      display: flex;
+      align-items: baseline;
+      gap: 14px;
+      flex-shrink: 0;
+    }
+
+    .clock-date {
+      font-size: 0.92rem;
+      color: var(--text-muted);
+      font-weight: 500;
+    }
+
+    .clock-time {
+      font-size: 1.35rem;
+      font-weight: 700;
+      letter-spacing: 0.01em;
+      color: var(--text-primary);
+      font-variant-numeric: tabular-nums;
+    }
+
+    /* Bottom soft fade */
+    .bottom-fade {
+      position: fixed;
+      left: 0;
+      right: 0;
+      bottom: 0;
+      height: 84px;
+      pointer-events: none;
+      z-index: 15;
+      background: linear-gradient(
+        to top,
+        var(--bg) 0%,
+        rgba(11, 15, 23, 0.85) 45%,
+        rgba(11, 15, 23, 0) 100%
+      );
+    }
+
+    /* Main scrolling viewport */
+    .viewport {
+      position: fixed;
+      top: var(--topbar-height);
+      left: 0;
+      right: 0;
+      bottom: 0;
+      overflow: hidden;
+      padding: 0 var(--safe-x);
+    }
+
+    .scroll-track {
+      max-width: 1180px;
+      margin: 0 auto;
+      will-change: transform;
+      transform: translate3d(0, 0, 0);
+    }
+
+    /* Bottom padding equals card gap so copy 2 starts at the exact seam pixel */
+    .feed-copy {
+      display: flex;
+      flex-direction: column;
+      gap: var(--card-gap);
+      padding-bottom: var(--card-gap);
+    }
+
+    /* News item card */
+    .news-card {
+      background: var(--surface);
+      border: 1px solid var(--surface-border);
+      border-radius: 16px;
+      padding: var(--card-pad-y) var(--card-pad-x);
+      box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+    }
+
+    .card-meta {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      margin-bottom: 10px;
+    }
+
+    .source-badge {
+      display: inline-flex;
+      align-items: center;
+      padding: 4px 12px;
+      border-radius: 999px;
+      font-size: var(--meta-size);
+      font-weight: 700;
+      letter-spacing: 0.02em;
+      text-transform: uppercase;
+      color: var(--badge-fg, #38bdf8);
+      background: var(--badge-bg, rgba(56, 189, 248, 0.14));
+      border: 1px solid var(--badge-border, rgba(56, 189, 248, 0.32));
+      max-width: 72%;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .timestamp {
+      font-size: var(--meta-size);
+      font-weight: 500;
+      color: var(--text-muted);
+      white-space: nowrap;
+      font-variant-numeric: tabular-nums;
+    }
+
+    .headline {
+      margin: 0 0 10px;
+      font-size: var(--headline-size);
+      font-weight: 700;
+      line-height: 1.24;
+      letter-spacing: -0.015em;
+      color: var(--text-primary);
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    .summary {
+      margin: 0;
+      font-size: var(--summary-size);
+      line-height: 1.48;
+      color: var(--text-secondary);
+      display: -webkit-box;
+      -webkit-line-clamp: 3;
+      -webkit-box-orient: vertical;
+      overflow: hidden;
+    }
+
+    /* Waiting / loading / error overlay */
+    .state-overlay {
+      position: fixed;
+      inset: var(--topbar-height) 0 0 0;
+      display: flex;
+      flex-direction: column;
+      align-items: center;
+      justify-content: center;
+      padding: 40px var(--safe-x);
+      text-align: center;
+      z-index: 10;
+      background: var(--bg);
+    }
+
+    .state-overlay.hidden {
+      display: none;
+    }
+
+    .spinner {
+      width: 44px;
+      height: 44px;
+      border-radius: 50%;
+      border: 3px solid rgba(56, 189, 248, 0.18);
+      border-top-color: var(--accent);
+      animation: spin 0.9s linear infinite;
+      margin-bottom: 22px;
+    }
+
+    @keyframes spin {
+      to { transform: rotate(360deg); }
+    }
+
+    .state-title {
+      margin: 0 0 10px;
+      font-size: 1.8rem;
+      font-weight: 700;
+      color: var(--text-primary);
+    }
+
+    .state-subtitle {
+      margin: 0;
+      max-width: 640px;
+      font-size: 1.15rem;
+      line-height: 1.5;
+      color: var(--text-muted);
+    }
+  </style>
+</head>
+<body class="font-medium">
+  <!-- Fixed top status bar -->
+  <header class="top-bar">
+    <div class="bar-left">
+      <span class="brand-dot" aria-hidden="true"></span>
+      <span class="brand-name">FeedCast</span>
+      <span class="bar-divider" aria-hidden="true"></span>
+      <span id="sourceStatus" class="source-status">Waiting for sender…</span>
+      <span id="demoBadge" class="demo-tag" hidden>Demo Mode</span>
+    </div>
+    <div class="bar-right">
+      <span id="clockDate" class="clock-date"></span>
+      <span id="clockTime" class="clock-time">--:--</span>
+    </div>
+  </header>
+
+  <!-- Full-screen vertical scroller -->
+  <main class="viewport" aria-label="Live scrolling news feed">
+    <div id="scrollTrack" class="scroll-track">
+      <div id="feedCopyPrimary" class="feed-copy"></div>
+      <div id="feedCopyClone" class="feed-copy" aria-hidden="true"></div>
+    </div>
+  </main>
+
+  <div class="bottom-fade" aria-hidden="true"></div>
+
+  <!-- Waiting / empty / loading overlay -->
+  <div id="stateOverlay" class="state-overlay">
+    <div id="stateSpinner" class="spinner" hidden></div>
+    <h1 id="stateTitle" class="state-title">Waiting for FeedCast Sender</h1>
+    <p id="stateSubtitle" class="state-subtitle">
+      Open the FeedCast Sender page on Chrome to select your RSS or Atom feeds and start scrolling.
+    </p>
+  </div>
+
+  <!-- Official Google Cast Application Framework (CAF) Receiver SDK -->
+  <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
+
+  <script>
+    // =========================================================================
+    // Constants & Configuration
+    // =========================================================================
+    const NAMESPACE = 'urn:x-cast:com.custom.rssscroller';
+    const RSS2JSON_ENDPOINT = 'https://api.rss2json.com/v1/api.json?rss_url=';
+    const FETCH_TIMEOUT_MS = 12000;
+
+    const DEMO_DEFAULT_FEEDS = [
+      'https://www.cbc.ca/webfeed/rss/rss-topstories',
+      'https://www.nasa.gov/rss/dyn/breaking_news.rss'
+    ];
+
+    // High-contrast badge palette for distinct source identification on TV
+    const BADGE_PALETTE = [
+      { fg: '#38bdf8', bg: 'rgba(56, 189, 248, 0.14)', border: 'rgba(56, 189, 248, 0.35)' },
+      { fg: '#34d399', bg: 'rgba(52, 211, 153, 0.14)', border: 'rgba(52, 211, 153, 0.35)' },
+      { fg: '#fbbf24', bg: 'rgba(251, 191, 36, 0.14)', border: 'rgba(251, 191, 36, 0.35)' },
+      { fg: '#c084fc', bg: 'rgba(192, 132, 252, 0.14)', border: 'rgba(192, 132, 252, 0.35)' },
+      { fg: '#fb7185', bg: 'rgba(251, 113, 133, 0.14)', border: 'rgba(251, 113, 133, 0.35)' },
+      { fg: '#60a5fa', bg: 'rgba(96, 165, 250, 0.14)', border: 'rgba(96, 165, 250, 0.35)' },
+      { fg: '#2dd4bf', bg: 'rgba(45, 212, 191, 0.14)', border: 'rgba(45, 212, 191, 0.35)' },
+      { fg: '#fb923c', bg: 'rgba(251, 146, 60, 0.14)', border: 'rgba(251, 146, 60, 0.35)' }
+    ];
+
+    // =========================================================================
+    // Receiver State
+    // =========================================================================
+    const state = {
+      feeds: [],
+      speed: 42, // pixels per second
+      fontSize: 'medium',
+      refreshMinutes: 10,
+      items: [],
+      pendingItems: null,
+      itemsSignature: '',
+      activeSourcesCount: 0,
+      failedSourcesCount: 0,
+      isFetching: false,
+      refreshTimerId: null,
+      offsetY: 0,
+      loopHeight: 0,
+      lastFrameTime: 0,
+      rafId: null,
+      hasReceivedConfig: false
+    };
+
+    // DOM elements
+    const sourceStatusEl = document.getElementById('sourceStatus');
+    const demoBadgeEl = document.getElementById('demoBadge');
+    const clockDateEl = document.getElementById('clockDate');
+    const clockTimeEl = document.getElementById('clockTime');
+    const scrollTrackEl = document.getElementById('scrollTrack');
+    const primaryCopyEl = document.getElementById('feedCopyPrimary');
+    const cloneCopyEl = document.getElementById('feedCopyClone');
+    const viewportEl = document.querySelector('.viewport');
+    const stateOverlayEl = document.getElementById('stateOverlay');
+    const stateSpinnerEl = document.getElementById('stateSpinner');
+    const stateTitleEl = document.getElementById('stateTitle');
+    const stateSubtitleEl = document.getElementById('stateSubtitle');
+
+    // =========================================================================
+    // Helpers: Sanitization, Dates, Source Styling
+    // =========================================================================
+    function sanitizeToPlainText(html) {
+      if (!html || typeof html !== 'string') return '';
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(html, 'text/html');
+      doc.querySelectorAll('script, style, noscript, iframe, object, embed, svg').forEach((el) => {
+        el.remove();
+      });
+      return (doc.body.textContent || '').replace(/\s+/g, ' ').trim();
+    }
+
+    function parsePubDate(raw) {
+      if (!raw || typeof raw !== 'string') return 0;
+      const trimmed = raw.trim();
+      let ms = Date.parse(trimmed);
+      if (Number.isNaN(ms)) {
+        // rss2json commonly returns "YYYY-MM-DD HH:mm:ss" (UTC without "T"/"Z").
+        const normalized = trimmed.replace(' ', 'T');
+        const hasTz = /[zZ]|[+-]\d{2}:?\d{2}$/.test(normalized);
+        ms = Date.parse(hasTz ? normalized : normalized + 'Z');
+      }
+      return Number.isNaN(ms) ? 0 : ms;
+    }
+
+    function formatRelativeTime(timestampMs) {
+      if (!timestampMs) return '';
+      const diffSec = Math.floor((Date.now() - timestampMs) / 1000);
+      if (diffSec < 60) return 'Just now';
+      const diffMin = Math.floor(diffSec / 60);
+      if (diffMin < 60) return `${diffMin}m ago`;
+      const diffHours = Math.floor(diffMin / 60);
+      if (diffHours < 24) return `${diffHours}h ago`;
+      const diffDays = Math.floor(diffHours / 24);
+      if (diffDays <= 14) return `${diffDays}d ago`;
+      return new Date(timestampMs).toLocaleDateString([], { month: 'short', day: 'numeric' });
+    }
+
+    function hostnameLabel(url) {
+      try {
+        return new URL(url).hostname.replace(/^www\./i, '');
+      } catch {
+        return 'Feed';
+      }
+    }
+
+    function badgeColorsForSource(source) {
+      let hash = 0;
+      for (let i = 0; i < source.length; i += 1) {
+        hash = (hash * 31 + source.charCodeAt(i)) | 0;
+      }
+      return BADGE_PALETTE[Math.abs(hash) % BADGE_PALETTE.length];
+    }
+
+    function buildItemsSignature(items) {
+      return items.map((item) => `${item.dedupeKey}|${item.title}|${item.summary}`).join(';;');
+    }
+
+    function updateStatusBar() {
+      if (!state.hasReceivedConfig) {
+        sourceStatusEl.textContent = 'Waiting for sender…';
+        return;
+      }
+      if (state.feeds.length === 0) {
+        sourceStatusEl.textContent = '0 active sources';
+        return;
+      }
+      const srcLabel = `${state.activeSourcesCount} active source${state.activeSourcesCount === 1 ? '' : 's'}`;
+      const storyLabel = state.items.length > 0 ? ` · ${state.items.length} stories` : '';
+      const failLabel = state.failedSourcesCount > 0
+        ? ` · ${state.failedSourcesCount} unavailable`
+        : '';
+      sourceStatusEl.textContent = srcLabel + storyLabel + failLabel;
+    }
+
+    function showOverlay(title, subtitle, showSpinner = false) {
+      stateTitleEl.textContent = title;
+      stateSubtitleEl.textContent = subtitle;
+      stateSpinnerEl.hidden = !showSpinner;
+      stateOverlayEl.classList.remove('hidden');
+    }
+
+    function hideOverlay() {
+      stateOverlayEl.classList.add('hidden');
+    }
+
+    // =========================================================================
+    // Live Clock & Periodic Relative Timestamp Refresh
+    // =========================================================================
+    function updateClockAndTimestamps() {
+      const now = new Date();
+      clockTimeEl.textContent = now.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit' });
+      clockDateEl.textContent = now.toLocaleDateString([], {
+        weekday: 'short',
+        month: 'short',
+        day: 'numeric'
+      });
+
+      document.querySelectorAll('.timestamp[data-pub-ms]').forEach((el) => {
+        const ms = Number(el.dataset.pubMs);
+        el.textContent = formatRelativeTime(ms);
+      });
+    }
+
+    updateClockAndTimestamps();
+    setInterval(updateClockAndTimestamps, 15000);
+
+    // =========================================================================
+    // Feed Fetching, Deduplication & Merging
+    // =========================================================================
+    async function fetchSingleFeed(feedUrl) {
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+
+      try {
+        const response = await fetch(RSS2JSON_ENDPOINT + encodeURIComponent(feedUrl), {
+          signal: controller.signal
+        });
+        if (!response.ok) {
+          throw new Error(`HTTP ${response.status}`);
+        }
+        const data = await response.json();
+        if (data.status !== 'ok' || !Array.isArray(data.items)) {
+          throw new Error(data.message || 'Invalid rss2json response');
+        }
+
+        const sourceName = sanitizeToPlainText(data.feed && data.feed.title) || hostnameLabel(feedUrl);
+
+        return data.items.map((item) => {
+          const title = sanitizeToPlainText(item.title) || 'Untitled';
+          const rawLink = typeof item.link === 'string' ? item.link.trim() : '';
+          const rawSummary = item.description || item.content || '';
+          const summary = sanitizeToPlainText(rawSummary);
+          const pubDateMs = parsePubDate(item.pubDate);
+          const dedupeKey = rawLink
+            ? rawLink.replace(/#.*$/, '').replace(/\/+$/, '').toLowerCase()
+            : title.toLowerCase().replace(/\s+/g, ' ');
+
+          return {
+            source: sourceName,
+            title,
+            summary,
+            pubDateMs,
+            dedupeKey,
+            titleKey: title.toLowerCase().replace(/\s+/g, ' ')
+          };
+        });
+      } finally {
+        clearTimeout(timeoutId);
+      }
+    }
+
+    async function refreshFeeds({ immediateSwap = false } = {}) {
+      const targetFeeds = [...state.feeds];
+      if (targetFeeds.length === 0) {
+        state.items = [];
+        state.pendingItems = null;
+        state.itemsSignature = '';
+        state.activeSourcesCount = 0;
+        state.failedSourcesCount = 0;
+        clearRenderedFeeds();
+        updateStatusBar();
+        showOverlay(
+          'No Active Feeds',
+          'Enable at least one RSS or Atom feed in FeedCast Sender to begin scrolling.'
+        );
+        return;
+      }
+
+      if (state.isFetching) return;
+      state.isFetching = true;
+
+      if (state.items.length === 0) {
+        showOverlay('Loading Feeds…', `Fetching ${targetFeeds.length} news source${targetFeeds.length === 1 ? '' : 's'}.`, true);
+      }
+
+      try {
+        const results = await Promise.allSettled(targetFeeds.map((url) => fetchSingleFeed(url)));
+
+        // Ignore stale results if feeds changed mid-flight.
+        const feedsChangedDuringFetch =
+          targetFeeds.length !== state.feeds.length ||
+          targetFeeds.some((u, i) => u !== state.feeds[i]);
+        if (feedsChangedDuringFetch) {
+          return;
+        }
+
+        const merged = [];
+        const seenLinks = new Set();
+        const seenTitles = new Set();
+        let succeeded = 0;
+        let failed = 0;
+
+        results.forEach((result, index) => {
+          if (result.status !== 'fulfilled') {
+            failed += 1;
+            console.warn(`Feed fetch failed for ${targetFeeds[index]}:`, result.reason);
+            return;
+          }
+          succeeded += 1;
+          result.value.forEach((item) => {
+            if (seenLinks.has(item.dedupeKey) || seenTitles.has(item.titleKey)) {
+              return;
+            }
+            seenLinks.add(item.dedupeKey);
+            seenTitles.add(item.titleKey);
+            merged.push(item);
+          });
+        });
+
+        // Sort newest-first; undated items (pubDateMs === 0) naturally sink to the bottom.
+        merged.sort((a, b) => b.pubDateMs - a.pubDateMs);
+
+        state.activeSourcesCount = succeeded;
+        state.failedSourcesCount = failed;
+
+        if (merged.length === 0) {
+          if (state.items.length === 0) {
+            showOverlay(
+              'Unable to Load Articles',
+              'None of the active feeds returned articles. They will be retried automatically.'
+            );
+          }
+          updateStatusBar();
+          return;
+        }
+
+        const newSig = buildItemsSignature(merged);
+        if (newSig === state.itemsSignature) {
+          updateStatusBar();
+          return;
+        }
+
+        state.itemsSignature = newSig;
+
+        if (immediateSwap || state.items.length === 0) {
+          applyItems(merged, { resetScroll: state.items.length === 0 || immediateSwap });
+        } else {
+          // Queue background refresh to swap seamlessly when the scroll loop hits the seam.
+          state.pendingItems = merged;
+        }
+
+        updateStatusBar();
+      } finally {
+        state.isFetching = false;
+      }
+    }
+
+    function rescheduleRefreshTimer() {
+      if (state.refreshTimerId !== null) {
+        clearInterval(state.refreshTimerId);
+        state.refreshTimerId = null;
+      }
+      if (state.feeds.length === 0) return;
+
+      const intervalMs = Math.max(1, Number(state.refreshMinutes) || 10) * 60 * 1000;
+      state.refreshTimerId = setInterval(() => {
+        refreshFeeds({ immediateSwap: false });
+      }, intervalMs);
+    }
+
+    // =========================================================================
+    // Card Rendering & Seamless Loop Measurement
+    // =========================================================================
+    function createCardElement(item) {
+      const card = document.createElement('article');
+      card.className = 'news-card';
+
+      const meta = document.createElement('div');
+      meta.className = 'card-meta';
+
+      const badge = document.createElement('span');
+      badge.className = 'source-badge';
+      badge.textContent = item.source;
+      const colors = badgeColorsForSource(item.source);
+      badge.style.setProperty('--badge-fg', colors.fg);
+      badge.style.setProperty('--badge-bg', colors.bg);
+      badge.style.setProperty('--badge-border', colors.border);
+
+      const timestamp = document.createElement('span');
+      timestamp.className = 'timestamp';
+      if (item.pubDateMs) {
+        timestamp.dataset.pubMs = String(item.pubDateMs);
+        timestamp.textContent = formatRelativeTime(item.pubDateMs);
+      }
+
+      meta.appendChild(badge);
+      meta.appendChild(timestamp);
+
+      const headline = document.createElement('h2');
+      headline.className = 'headline';
+      headline.textContent = item.title;
+
+      card.appendChild(meta);
+      card.appendChild(headline);
+
+      if (item.summary) {
+        const summary = document.createElement('p');
+        summary.className = 'summary';
+        summary.textContent = item.summary;
+        card.appendChild(summary);
+      }
+
+      return card;
+    }
+
+    function renderCopy(container, items) {
+      const frag = document.createDocumentFragment();
+      items.forEach((item) => {
+        frag.appendChild(createCardElement(item));
+      });
+      container.innerHTML = '';
+      container.appendChild(frag);
+    }
+
+    function fillLoopCopies(items) {
+      // Ensure one loop copy is taller than the viewport so no blank gap ever appears.
+      renderCopy(primaryCopyEl, items);
+      const viewportHeight = viewportEl.clientHeight || window.innerHeight || 720;
+
+      let expanded = items;
+      if (primaryCopyEl.offsetHeight > 0 && primaryCopyEl.offsetHeight < viewportHeight * 1.1) {
+        const repeat = Math.ceil((viewportHeight * 1.2) / primaryCopyEl.offsetHeight);
+        expanded = [];
+        for (let i = 0; i < repeat; i += 1) {
+          expanded = expanded.concat(items);
+        }
+        renderCopy(primaryCopyEl, expanded);
+      }
+
+      renderCopy(cloneCopyEl, expanded);
+      state.loopHeight = primaryCopyEl.offsetHeight;
+    }
+
+    function clearRenderedFeeds() {
+      primaryCopyEl.innerHTML = '';
+      cloneCopyEl.innerHTML = '';
+      state.loopHeight = 0;
+      state.offsetY = 0;
+      scrollTrackEl.style.transform = 'translate3d(0, 0, 0)';
+    }
+
+    function applyItems(items, { resetScroll = false } = {}) {
+      state.items = items;
+      state.pendingItems = null;
+      fillLoopCopies(items);
+      if (resetScroll) {
+        state.offsetY = 0;
+        scrollTrackEl.style.transform = 'translate3d(0, 0, 0)';
+      } else if (state.loopHeight > 0) {
+        state.offsetY = state.offsetY % state.loopHeight;
+      }
+      hideOverlay();
+      updateStatusBar();
+      startScrollLoop();
+    }
+
+    // =========================================================================
+    // Infinite Smooth Vertical Scroll Engine (requestAnimationFrame)
+    // =========================================================================
+    function scrollFrame(timestamp) {
+      if (!state.lastFrameTime) {
+        state.lastFrameTime = timestamp;
+      }
+      const dt = Math.min((timestamp - state.lastFrameTime) / 1000, 0.1);
+      state.lastFrameTime = timestamp;
+
+      if (state.loopHeight > 0 && state.speed > 0) {
+        state.offsetY += state.speed * dt;
+
+        if (state.offsetY >= state.loopHeight) {
+          state.offsetY -= state.loopHeight;
+          // Apply queued background updates invisibly right at the loop seam.
+          if (state.pendingItems) {
+            applyItems(state.pendingItems, { resetScroll: false });
+          }
+        }
+
+        scrollTrackEl.style.transform = `translate3d(0, ${-state.offsetY.toFixed(2)}px, 0)`;
+      }
+
+      state.rafId = requestAnimationFrame(scrollFrame);
+    }
+
+    function startScrollLoop() {
+      if (state.rafId !== null) return;
+      state.lastFrameTime = 0;
+      state.rafId = requestAnimationFrame(scrollFrame);
+    }
+
+    // Keep loop seam pixel-exact whenever font size or viewport height changes.
+    if (typeof ResizeObserver !== 'undefined') {
+      const resizeObserver = new ResizeObserver(() => {
+        const newHeight = primaryCopyEl.offsetHeight;
+        if (newHeight > 0) {
+          if (state.loopHeight > 0) {
+            state.offsetY = (state.offsetY / state.loopHeight) * newHeight;
+          }
+          state.loopHeight = newHeight;
+        }
+      });
+      resizeObserver.observe(primaryCopyEl);
+    }
+
+    // =========================================================================
+    // Config Update Handler
+    // =========================================================================
+    function applyFontSize(fontSize) {
+      const normalized = ['small', 'medium', 'large'].includes(fontSize) ? fontSize : 'medium';
+      state.fontSize = normalized;
+      document.body.classList.remove('font-small', 'font-medium', 'font-large');
+      document.body.classList.add(`font-${normalized}`);
+      // Recalculate loop height on next layout frame.
+      requestAnimationFrame(() => {
+        if (state.items.length > 0) {
+          const prevHeight = state.loopHeight;
+          const nextHeight = primaryCopyEl.offsetHeight;
+          if (nextHeight > 0) {
+            state.offsetY = prevHeight > 0 ? (state.offsetY / prevHeight) * nextHeight : 0;
+            state.loopHeight = nextHeight;
+          }
+        }
+      });
+    }
+
+    function handleConfigUpdate(payload) {
+      if (!payload || payload.type !== 'CONFIG_UPDATE') return;
+
+      state.hasReceivedConfig = true;
+
+      if (typeof payload.speed === 'number' && Number.isFinite(payload.speed)) {
+        state.speed = Math.max(0, Math.min(250, payload.speed));
+      }
+
+      if (payload.fontSize) {
+        applyFontSize(payload.fontSize);
+      }
+
+      const nextRefresh = Number(payload.refreshMinutes);
+      const refreshChanged =
+        Number.isFinite(nextRefresh) &&
+        nextRefresh >= 1 &&
+        nextRefresh !== state.refreshMinutes;
+      if (Number.isFinite(nextRefresh) && nextRefresh >= 1) {
+        state.refreshMinutes = Math.min(180, nextRefresh);
+      }
+
+      const incomingFeeds = Array.isArray(payload.feeds)
+        ? payload.feeds.filter((u) => typeof u === 'string' && u.trim().length > 0)
+        : [];
+
+      const feedsChanged =
+        incomingFeeds.length !== state.feeds.length ||
+        incomingFeeds.some((u, i) => u !== state.feeds[i]);
+
+      if (feedsChanged) {
+        state.feeds = incomingFeeds;
+        state.pendingItems = null;
+        state.itemsSignature = '';
+        rescheduleRefreshTimer();
+        refreshFeeds({ immediateSwap: true });
+      } else if (refreshChanged) {
+        rescheduleRefreshTimer();
+      }
+
+      updateStatusBar();
+    }
+
+    // =========================================================================
+    // Google Cast CAF Receiver SDK & Demo Fallback Mode
+    // =========================================================================
+    function startDemoMode(params) {
+      demoBadgeEl.hidden = false;
+      const customFeedsParam = params.get('feeds');
+      const feeds = customFeedsParam
+        ? customFeedsParam.split(',').map((u) => u.trim()).filter(Boolean)
+        : DEMO_DEFAULT_FEEDS;
+
+      handleConfigUpdate({
+        type: 'CONFIG_UPDATE',
+        feeds,
+        speed: Number(params.get('speed')) || 42,
+        fontSize: params.get('fontSize') || 'medium',
+        refreshMinutes: Number(params.get('refreshMinutes')) || 10
+      });
+    }
+
+    function initReceiver() {
+      const params = new URLSearchParams(window.location.search);
+      const isDemo = params.get('demo') === '1' || params.get('demo') === 'true';
+
+      if (isDemo) {
+        startDemoMode(params);
+        return;
+      }
+
+      if (typeof cast === 'undefined' || !cast.framework || !cast.framework.CastReceiverContext) {
+        showOverlay(
+          'Cast Receiver SDK Not Detected',
+          'Open this page on a Google Cast device, or add ?demo=1 to the URL to preview in a browser.'
+        );
+        return;
+      }
+
+      const context = cast.framework.CastReceiverContext.getInstance();
+      const options = new cast.framework.CastReceiverOptions();
+
+      // Disable the default 5-minute idle timeout so the TV never closes while scrolling.
+      options.disableIdleTimeout = true;
+      options.customNamespaces = {
+        [NAMESPACE]: cast.framework.system.MessageType.JSON
+      };
+
+      context.addCustomMessageListener(NAMESPACE, (customEvent) => {
+        let payload = customEvent.data;
+        if (typeof payload === 'string') {
+          try {
+            payload = JSON.parse(payload);
+          } catch (err) {
+            console.warn('Ignoring malformed JSON message:', err);
+            return;
+          }
+        }
+        handleConfigUpdate(payload);
+      });
+
+      context.start(options);
+    }
+
+    initReceiver();
+  </script>
+</body>
+</html>

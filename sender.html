@@ -1,0 +1,1171 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>FeedCast — Sender &amp; Feed Manager</title>
+  <style>
+    :root {
+      --bg: #0b0f17;
+      --surface: #121926;
+      --surface-elevated: #182133;
+      --border: rgba(148, 163, 184, 0.16);
+      --border-focus: #38bdf8;
+      --text: #f1f5f9;
+      --text-muted: #94a3b8;
+      --accent: #38bdf8;
+      --accent-hover: #0ea5e9;
+      --accent-text: #06101b;
+      --success: #34d399;
+      --warning: #fbbf24;
+      --danger: #f87171;
+      --danger-bg: rgba(248, 113, 113, 0.12);
+      --radius: 12px;
+      --radius-sm: 8px;
+    }
+
+    *, *::before, *::after {
+      box-sizing: border-box;
+    }
+
+    body {
+      margin: 0;
+      min-height: 100vh;
+      font-family: -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Inter, "Helvetica Neue", Arial, sans-serif;
+      background:
+        radial-gradient(circle at top right, rgba(56, 189, 248, 0.08), transparent 40%),
+        var(--bg);
+      color: var(--text);
+      line-height: 1.5;
+      -webkit-font-smoothing: antialiased;
+    }
+
+    .app {
+      max-width: 820px;
+      margin: 0 auto;
+      padding: 20px 16px 48px;
+    }
+
+    /* Header */
+    header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 16px;
+      padding: 16px 20px;
+      margin-bottom: 20px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+    }
+
+    .brand {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      min-width: 0;
+    }
+
+    .brand-dot {
+      width: 12px;
+      height: 12px;
+      border-radius: 50%;
+      background: var(--accent);
+      box-shadow: 0 0 12px rgba(56, 189, 248, 0.7);
+      flex-shrink: 0;
+    }
+
+    .brand h1 {
+      margin: 0;
+      font-size: 1.2rem;
+      font-weight: 700;
+      letter-spacing: -0.01em;
+    }
+
+    .brand p {
+      margin: 0;
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    .cast-controls {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      flex-shrink: 0;
+    }
+
+    .status-pill {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 6px 12px;
+      border-radius: 999px;
+      font-size: 0.78rem;
+      font-weight: 500;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      color: var(--text-muted);
+      max-width: 240px;
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .status-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--text-muted);
+      flex-shrink: 0;
+    }
+
+    .status-pill.connected {
+      color: var(--success);
+      border-color: rgba(52, 211, 153, 0.35);
+      background: rgba(52, 211, 153, 0.08);
+    }
+    .status-pill.connected .status-dot {
+      background: var(--success);
+      box-shadow: 0 0 8px rgba(52, 211, 153, 0.8);
+    }
+
+    .status-pill.connecting {
+      color: var(--warning);
+      border-color: rgba(251, 191, 36, 0.35);
+    }
+    .status-pill.connecting .status-dot {
+      background: var(--warning);
+    }
+
+    .status-pill.warning {
+      color: var(--warning);
+      border-color: rgba(251, 191, 36, 0.35);
+      background: rgba(251, 191, 36, 0.08);
+    }
+    .status-pill.warning .status-dot {
+      background: var(--warning);
+    }
+
+    /* Official Cast launcher styling */
+    google-cast-launcher {
+      display: inline-block;
+      width: 38px;
+      height: 38px;
+      padding: 6px;
+      border-radius: 50%;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      cursor: pointer;
+      --connected-color: #38bdf8;
+      --disconnected-color: #cbd5e1;
+      transition: background 0.15s ease, border-color 0.15s ease;
+    }
+
+    google-cast-launcher:hover {
+      background: #202c42;
+      border-color: var(--accent);
+    }
+
+    /* Cards / sections */
+    .card {
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      margin-bottom: 18px;
+    }
+
+    .card-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      margin-bottom: 16px;
+      flex-wrap: wrap;
+    }
+
+    .card-header h2 {
+      margin: 0;
+      font-size: 1rem;
+      font-weight: 600;
+    }
+
+    .meta-count {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+    }
+
+    /* Form controls */
+    .add-feed-form {
+      display: grid;
+      grid-template-columns: 1.8fr 1fr auto;
+      gap: 10px;
+      margin-bottom: 14px;
+    }
+
+    input[type="text"],
+    input[type="url"],
+    input[type="number"] {
+      width: 100%;
+      padding: 10px 12px;
+      border-radius: var(--radius-sm);
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 0.9rem;
+      font-family: inherit;
+      outline: none;
+      transition: border-color 0.15s ease, box-shadow 0.15s ease;
+    }
+
+    input[type="text"]:focus,
+    input[type="url"]:focus,
+    input[type="number"]:focus {
+      border-color: var(--border-focus);
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.15);
+    }
+
+    input::placeholder {
+      color: #64748b;
+    }
+
+    button,
+    .btn {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      gap: 8px;
+      padding: 10px 16px;
+      border-radius: var(--radius-sm);
+      border: 1px solid transparent;
+      font-family: inherit;
+      font-size: 0.88rem;
+      font-weight: 600;
+      cursor: pointer;
+      white-space: nowrap;
+      transition: background 0.15s ease, border-color 0.15s ease, transform 0.05s ease;
+    }
+
+    button:active,
+    .btn:active {
+      transform: translateY(1px);
+    }
+
+    .btn-primary {
+      background: var(--accent);
+      color: var(--accent-text);
+    }
+
+    .btn-primary:hover {
+      background: var(--accent-hover);
+    }
+
+    .btn-secondary {
+      background: var(--surface-elevated);
+      color: var(--text);
+      border-color: var(--border);
+    }
+
+    .btn-secondary:hover {
+      background: #202c42;
+      border-color: rgba(148, 163, 184, 0.35);
+    }
+
+    .btn-danger {
+      background: transparent;
+      color: var(--danger);
+      border-color: transparent;
+      padding: 6px 10px;
+      font-size: 0.82rem;
+    }
+
+    .btn-danger:hover {
+      background: var(--danger-bg);
+    }
+
+    .toolbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+      margin-bottom: 14px;
+    }
+
+    .file-input-hidden {
+      position: absolute;
+      width: 1px;
+      height: 1px;
+      overflow: hidden;
+      clip: rect(0, 0, 0, 0);
+      white-space: nowrap;
+    }
+
+    .feedback {
+      min-height: 1.2em;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+
+    .feedback.error {
+      color: var(--danger);
+    }
+
+    .feedback.success {
+      color: var(--success);
+    }
+
+    /* Feed list */
+    .feed-list {
+      list-style: none;
+      margin: 0;
+      padding: 0;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .feed-item {
+      display: flex;
+      align-items: center;
+      gap: 12px;
+      padding: 12px 14px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      transition: opacity 0.15s ease, border-color 0.15s ease;
+    }
+
+    .feed-item.inactive {
+      opacity: 0.58;
+    }
+
+    .feed-item input[type="checkbox"] {
+      width: 18px;
+      height: 18px;
+      accent-color: var(--accent);
+      cursor: pointer;
+      flex-shrink: 0;
+    }
+
+    .feed-info {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .feed-title {
+      font-size: 0.92rem;
+      font-weight: 600;
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .feed-url {
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .empty-state {
+      text-align: center;
+      padding: 28px 16px;
+      color: var(--text-muted);
+      font-size: 0.9rem;
+      border: 1px dashed var(--border);
+      border-radius: var(--radius-sm);
+    }
+
+    /* Playback controls */
+    .controls-grid {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 18px;
+      margin-bottom: 20px;
+    }
+
+    .control-group label {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      font-size: 0.85rem;
+      font-weight: 600;
+      margin-bottom: 10px;
+      color: var(--text);
+    }
+
+    .control-value {
+      font-weight: 500;
+      color: var(--accent);
+      font-size: 0.82rem;
+    }
+
+    input[type="range"] {
+      width: 100%;
+      accent-color: var(--accent);
+      cursor: pointer;
+      height: 6px;
+      margin-top: 8px;
+    }
+
+    .range-hints {
+      display: flex;
+      justify-content: space-between;
+      font-size: 0.72rem;
+      color: var(--text-muted);
+      margin-top: 4px;
+    }
+
+    .segmented {
+      display: grid;
+      grid-template-columns: repeat(3, 1fr);
+      gap: 4px;
+      padding: 4px;
+      background: var(--bg);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+
+    .segmented button {
+      padding: 7px 6px;
+      font-size: 0.8rem;
+      font-weight: 500;
+      background: transparent;
+      color: var(--text-muted);
+      border-radius: 6px;
+    }
+
+    .segmented button.active {
+      background: var(--accent);
+      color: var(--accent-text);
+      font-weight: 600;
+    }
+
+    .sync-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      flex-wrap: wrap;
+      padding-top: 14px;
+      border-top: 1px solid var(--border);
+    }
+
+    .sync-meta {
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+
+    .banner-notice {
+      display: none;
+      margin-bottom: 18px;
+      padding: 12px 16px;
+      border-radius: var(--radius-sm);
+      background: rgba(251, 191, 36, 0.1);
+      border: 1px solid rgba(251, 191, 36, 0.3);
+      color: #fde68a;
+      font-size: 0.84rem;
+    }
+
+    .banner-notice.visible {
+      display: block;
+    }
+
+    .banner-notice code {
+      background: rgba(0, 0, 0, 0.35);
+      padding: 1px 5px;
+      border-radius: 4px;
+      font-size: 0.82em;
+    }
+
+    footer {
+      text-align: center;
+      font-size: 0.78rem;
+      color: var(--text-muted);
+      margin-top: 24px;
+    }
+
+    footer a {
+      color: var(--accent);
+      text-decoration: none;
+    }
+
+    footer a:hover {
+      text-decoration: underline;
+    }
+
+    @media (max-width: 680px) {
+      header {
+        flex-wrap: wrap;
+      }
+
+      .cast-controls {
+        width: 100%;
+        justify-content: space-between;
+      }
+
+      .status-pill {
+        max-width: calc(100% - 54px);
+      }
+
+      .add-feed-form {
+        grid-template-columns: 1fr;
+      }
+
+      .controls-grid {
+        grid-template-columns: 1fr;
+      }
+
+      .sync-row button {
+        width: 100%;
+      }
+    }
+  </style>
+</head>
+<body>
+  <div class="app">
+    <header>
+      <div class="brand">
+        <span class="brand-dot" aria-hidden="true"></span>
+        <div>
+          <h1>FeedCast</h1>
+          <p>RSS &amp; Atom TV Scroller Controller</p>
+        </div>
+      </div>
+
+      <div class="cast-controls">
+        <div id="castStatus" class="status-pill" role="status" aria-live="polite">
+          <span class="status-dot" aria-hidden="true"></span>
+          <span id="castStatusText">Initializing Cast…</span>
+        </div>
+        <!-- Official Google Cast launcher button -->
+        <google-cast-launcher id="castLauncher" aria-label="Cast to TV"></google-cast-launcher>
+      </div>
+    </header>
+
+    <div id="setupNotice" class="banner-notice" role="alert">
+      <strong>Setup required:</strong> Replace <code>YOUR_CAST_APP_ID</code> in
+      <code>sender.html</code> with your registered Google Cast Custom Receiver App ID,
+      and serve both files over <code>HTTPS</code> (e.g., GitHub Pages) to cast to a TV.
+    </div>
+
+    <!-- Playback Controls -->
+    <section class="card" aria-labelledby="controlsHeading">
+      <div class="card-header">
+        <h2 id="controlsHeading">Display &amp; Playback Controls</h2>
+        <span class="meta-count">Auto-syncs on change while casting</span>
+      </div>
+
+      <div class="controls-grid">
+        <div class="control-group">
+          <label for="speedSlider">
+            <span>Scroll Speed</span>
+            <span id="speedValue" class="control-value">42 px/s · Normal</span>
+          </label>
+          <input id="speedSlider" type="range" min="10" max="150" step="2" value="42" />
+          <div class="range-hints">
+            <span>Slow</span>
+            <span>Fast</span>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label>
+            <span>Font Size</span>
+            <span id="fontSizeValue" class="control-value">Medium</span>
+          </label>
+          <div class="segmented" role="group" aria-label="Font size">
+            <button type="button" data-font-size="small">Small</button>
+            <button type="button" data-font-size="medium" class="active">Medium</button>
+            <button type="button" data-font-size="large">Large</button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label for="refreshInput">
+            <span>Refresh Interval</span>
+            <span class="control-value">Minutes</span>
+          </label>
+          <input id="refreshInput" type="number" min="1" max="120" step="1" value="10" />
+        </div>
+      </div>
+
+      <div class="sync-row">
+        <span id="syncFeedback" class="sync-meta">Changes save automatically to this browser.</span>
+        <button id="syncBtn" type="button" class="btn btn-primary">Sync / Update TV</button>
+      </div>
+    </section>
+
+    <!-- Feed Manager -->
+    <section class="card" aria-labelledby="feedsHeading">
+      <div class="card-header">
+        <h2 id="feedsHeading">RSS &amp; Atom Feeds</h2>
+        <span id="feedCount" class="meta-count">0 active</span>
+      </div>
+
+      <form id="addFeedForm" class="add-feed-form" novalidate>
+        <input
+          id="feedUrlInput"
+          type="url"
+          placeholder="https://example.com/feed.xml"
+          aria-label="RSS or Atom feed URL"
+          required
+        />
+        <input
+          id="feedLabelInput"
+          type="text"
+          placeholder="Custom label (optional)"
+          aria-label="Custom feed label"
+        />
+        <button type="submit" class="btn btn-primary">Add Feed</button>
+      </form>
+
+      <div class="toolbar">
+        <div>
+          <label for="opmlInput" class="btn btn-secondary">Import OPML</label>
+          <input
+            id="opmlInput"
+            class="file-input-hidden"
+            type="file"
+            accept=".opml,.xml"
+          />
+        </div>
+        <span id="feedFeedback" class="feedback" role="status" aria-live="polite"></span>
+      </div>
+
+      <ul id="feedList" class="feed-list" aria-label="Saved feeds"></ul>
+    </section>
+
+    <footer>
+      Preview TV layout locally: <a href="receiver.html?demo=1">receiver.html?demo=1</a>
+    </footer>
+  </div>
+
+  <script>
+    // =========================================================================
+    // Configuration Constants — update APPLICATION_ID before casting to a TV
+    // =========================================================================
+    const APPLICATION_ID = 'YOUR_CAST_APP_ID';
+    const NAMESPACE = 'urn:x-cast:com.custom.rssscroller';
+
+    const STORAGE_KEY_FEEDS = 'feedcast_feeds_v1';
+    const STORAGE_KEY_SETTINGS = 'feedcast_settings_v1';
+
+    const DEFAULT_FEEDS = [
+      {
+        id: 'default-cbc',
+        url: 'https://www.cbc.ca/webfeed/rss/rss-topstories',
+        title: 'CBC News Top Stories',
+        active: true
+      },
+      {
+        id: 'default-nasa',
+        url: 'https://www.nasa.gov/rss/dyn/breaking_news.rss',
+        title: 'NASA Breaking News',
+        active: true
+      }
+    ];
+
+    const DEFAULT_SETTINGS = {
+      speed: 42,
+      fontSize: 'medium',
+      refreshMinutes: 10
+    };
+
+    // =========================================================================
+    // Application State
+    // =========================================================================
+    let feeds = [];
+    let settings = { ...DEFAULT_SETTINGS };
+    let castSession = null;
+    let castReady = false;
+    let syncDebounceTimer = null;
+
+    // DOM references
+    const castStatusEl = document.getElementById('castStatus');
+    const castStatusTextEl = document.getElementById('castStatusText');
+    const setupNoticeEl = document.getElementById('setupNotice');
+    const speedSlider = document.getElementById('speedSlider');
+    const speedValueEl = document.getElementById('speedValue');
+    const fontSizeValueEl = document.getElementById('fontSizeValue');
+    const fontSizeButtons = Array.from(document.querySelectorAll('[data-font-size]'));
+    const refreshInput = document.getElementById('refreshInput');
+    const syncBtn = document.getElementById('syncBtn');
+    const syncFeedbackEl = document.getElementById('syncFeedback');
+    const addFeedForm = document.getElementById('addFeedForm');
+    const feedUrlInput = document.getElementById('feedUrlInput');
+    const feedLabelInput = document.getElementById('feedLabelInput');
+    const opmlInput = document.getElementById('opmlInput');
+    const feedFeedbackEl = document.getElementById('feedFeedback');
+    const feedListEl = document.getElementById('feedList');
+    const feedCountEl = document.getElementById('feedCount');
+
+    // =========================================================================
+    // Persistence Helpers (localStorage)
+    // =========================================================================
+    function loadState() {
+      // Pre-populate sample feeds ONLY on first visit (when key does not exist).
+      try {
+        const rawFeeds = localStorage.getItem(STORAGE_KEY_FEEDS);
+        if (rawFeeds === null) {
+          feeds = DEFAULT_FEEDS.map((item) => ({ ...item }));
+          saveFeeds();
+        } else {
+          const parsed = JSON.parse(rawFeeds);
+          feeds = Array.isArray(parsed) ? parsed.filter((f) => f && typeof f.url === 'string') : [];
+        }
+      } catch (err) {
+        console.warn('Could not read saved feeds from localStorage:', err);
+        feeds = DEFAULT_FEEDS.map((item) => ({ ...item }));
+      }
+
+      try {
+        const rawSettings = localStorage.getItem(STORAGE_KEY_SETTINGS);
+        if (rawSettings) {
+          const parsed = JSON.parse(rawSettings);
+          settings = {
+            speed: clamp(Number(parsed.speed) || DEFAULT_SETTINGS.speed, 10, 150),
+            fontSize: ['small', 'medium', 'large'].includes(parsed.fontSize)
+              ? parsed.fontSize
+              : DEFAULT_SETTINGS.fontSize,
+            refreshMinutes: clamp(Number(parsed.refreshMinutes) || DEFAULT_SETTINGS.refreshMinutes, 1, 120)
+          };
+        }
+      } catch (err) {
+        console.warn('Could not read saved settings from localStorage:', err);
+        settings = { ...DEFAULT_SETTINGS };
+      }
+    }
+
+    function saveFeeds() {
+      try {
+        localStorage.setItem(STORAGE_KEY_FEEDS, JSON.stringify(feeds));
+      } catch (err) {
+        console.warn('Could not save feeds:', err);
+      }
+    }
+
+    function saveSettings() {
+      try {
+        localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings));
+      } catch (err) {
+        console.warn('Could not save settings:', err);
+      }
+    }
+
+    // =========================================================================
+    // Utility Helpers
+    // =========================================================================
+    function clamp(value, min, max) {
+      return Math.min(Math.max(value, min), max);
+    }
+
+    function normalizeUrl(raw) {
+      const trimmed = (raw || '').trim();
+      if (!trimmed) return null;
+      try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          return null;
+        }
+        return parsed.href;
+      } catch {
+        return null;
+      }
+    }
+
+    function urlDedupeKey(url) {
+      return url.trim().replace(/\/+$/, '').toLowerCase();
+    }
+
+    function labelFromUrl(url) {
+      try {
+        return new URL(url).hostname.replace(/^www\./i, '');
+      } catch {
+        return url;
+      }
+    }
+
+    function generateId() {
+      return 'feed-' + Date.now().toString(36) + '-' + Math.random().toString(36).slice(2, 7);
+    }
+
+    function speedLabel(pxPerSec) {
+      if (pxPerSec <= 26) return 'Slow';
+      if (pxPerSec <= 58) return 'Normal';
+      if (pxPerSec <= 96) return 'Brisk';
+      return 'Fast';
+    }
+
+    function formatTime(date) {
+      return date.toLocaleTimeString([], { hour: 'numeric', minute: '2-digit', second: '2-digit' });
+    }
+
+    function setFeedFeedback(message, type = '') {
+      feedFeedbackEl.textContent = message;
+      feedFeedbackEl.className = 'feedback' + (type ? ' ' + type : '');
+    }
+
+    function setCastStatus(text, stateClass = '') {
+      castStatusTextEl.textContent = text;
+      castStatusEl.className = 'status-pill' + (stateClass ? ' ' + stateClass : '');
+    }
+
+    // =========================================================================
+    // Rendering
+    // =========================================================================
+    function renderControls() {
+      speedSlider.value = String(settings.speed);
+      speedValueEl.textContent = `${settings.speed} px/s · ${speedLabel(settings.speed)}`;
+
+      const sizeLabel = settings.fontSize.charAt(0).toUpperCase() + settings.fontSize.slice(1);
+      fontSizeValueEl.textContent = sizeLabel;
+      fontSizeButtons.forEach((btn) => {
+        const isActive = btn.dataset.fontSize === settings.fontSize;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-pressed', String(isActive));
+      });
+
+      refreshInput.value = String(settings.refreshMinutes);
+    }
+
+    function renderFeeds() {
+      const activeCount = feeds.filter((f) => f.active).length;
+      feedCountEl.textContent = `${activeCount} active of ${feeds.length}`;
+
+      feedListEl.innerHTML = '';
+
+      if (feeds.length === 0) {
+        const empty = document.createElement('li');
+        empty.className = 'empty-state';
+        empty.textContent = 'No feeds saved yet. Add an RSS/Atom URL above or import an OPML file.';
+        feedListEl.appendChild(empty);
+        return;
+      }
+
+      feeds.forEach((feed) => {
+        const li = document.createElement('li');
+        li.className = 'feed-item' + (feed.active ? '' : ' inactive');
+
+        const checkbox = document.createElement('input');
+        checkbox.type = 'checkbox';
+        checkbox.checked = Boolean(feed.active);
+        checkbox.setAttribute('aria-label', `Toggle ${feed.title || feed.url}`);
+        checkbox.addEventListener('change', () => {
+          feed.active = checkbox.checked;
+          saveFeeds();
+          renderFeeds();
+          scheduleSync();
+        });
+
+        const info = document.createElement('div');
+        info.className = 'feed-info';
+
+        const title = document.createElement('div');
+        title.className = 'feed-title';
+        title.textContent = feed.title || labelFromUrl(feed.url);
+
+        const url = document.createElement('div');
+        url.className = 'feed-url';
+        url.textContent = feed.url;
+
+        info.appendChild(title);
+        info.appendChild(url);
+
+        const deleteBtn = document.createElement('button');
+        deleteBtn.type = 'button';
+        deleteBtn.className = 'btn-danger';
+        deleteBtn.textContent = 'Delete';
+        deleteBtn.setAttribute('aria-label', `Delete ${feed.title || feed.url}`);
+        deleteBtn.addEventListener('click', () => {
+          feeds = feeds.filter((item) => item.id !== feed.id);
+          saveFeeds();
+          renderFeeds();
+          setFeedFeedback(`Removed "${feed.title || labelFromUrl(feed.url)}".`);
+          scheduleSync();
+        });
+
+        li.appendChild(checkbox);
+        li.appendChild(info);
+        li.appendChild(deleteBtn);
+        feedListEl.appendChild(li);
+      });
+    }
+
+    // =========================================================================
+    // Feed CRUD & OPML Import
+    // =========================================================================
+    function addFeed(rawUrl, rawLabel = '') {
+      const normalized = normalizeUrl(rawUrl);
+      if (!normalized) {
+        return { ok: false, reason: 'invalid' };
+      }
+
+      const key = urlDedupeKey(normalized);
+      if (feeds.some((f) => urlDedupeKey(f.url) === key)) {
+        return { ok: false, reason: 'duplicate' };
+      }
+
+      const title = rawLabel.trim() || labelFromUrl(normalized);
+      feeds.push({
+        id: generateId(),
+        url: normalized,
+        title,
+        active: true
+      });
+      return { ok: true, title };
+    }
+
+    addFeedForm.addEventListener('submit', (event) => {
+      event.preventDefault();
+      const result = addFeed(feedUrlInput.value, feedLabelInput.value);
+
+      if (!result.ok) {
+        if (result.reason === 'invalid') {
+          setFeedFeedback('Please enter a valid http:// or https:// RSS/Atom URL.', 'error');
+        } else {
+          setFeedFeedback('That feed URL is already in your list.', 'error');
+        }
+        return;
+      }
+
+      feedUrlInput.value = '';
+      feedLabelInput.value = '';
+      saveFeeds();
+      renderFeeds();
+      setFeedFeedback(`Added "${result.title}".`, 'success');
+      scheduleSync();
+    });
+
+    opmlInput.addEventListener('change', async (event) => {
+      const file = event.target.files && event.target.files[0];
+      if (!file) return;
+
+      try {
+        const xmlText = await file.text();
+        const parser = new DOMParser();
+        const xmlDoc = parser.parseFromString(xmlText, 'application/xml');
+
+        if (xmlDoc.querySelector('parsererror')) {
+          setFeedFeedback('Could not parse OPML file. Check that it is valid XML.', 'error');
+          return;
+        }
+
+        const outlines = Array.from(xmlDoc.getElementsByTagName('outline'));
+        let addedCount = 0;
+        let skippedCount = 0;
+
+        outlines.forEach((node) => {
+          const xmlUrl = node.getAttribute('xmlUrl') || node.getAttribute('xmlurl');
+          if (!xmlUrl) return;
+
+          const label = node.getAttribute('text') || node.getAttribute('title') || '';
+          const result = addFeed(xmlUrl, label);
+          if (result.ok) {
+            addedCount += 1;
+          } else {
+            skippedCount += 1;
+          }
+        });
+
+        if (addedCount > 0) {
+          saveFeeds();
+          renderFeeds();
+          scheduleSync();
+          const skipText = skippedCount > 0 ? ` (${skippedCount} skipped)` : '';
+          setFeedFeedback(`Imported ${addedCount} feed${addedCount === 1 ? '' : 's'}${skipText}.`, 'success');
+        } else if (skippedCount > 0) {
+          setFeedFeedback(`No new feeds added (${skippedCount} duplicate or invalid).`);
+        } else {
+          setFeedFeedback('No <outline xmlUrl="..."> entries found in that OPML file.', 'error');
+        }
+      } catch (err) {
+        console.error('OPML import failed:', err);
+        setFeedFeedback('Failed to read the selected OPML file.', 'error');
+      } finally {
+        // Reset input so re-importing the same file triggers change again.
+        opmlInput.value = '';
+      }
+    });
+
+    // =========================================================================
+    // Playback Control Listeners
+    // =========================================================================
+    speedSlider.addEventListener('input', () => {
+      settings.speed = clamp(Number(speedSlider.value) || DEFAULT_SETTINGS.speed, 10, 150);
+      saveSettings();
+      renderControls();
+      scheduleSync(150);
+    });
+
+    fontSizeButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const size = btn.dataset.fontSize;
+        if (!['small', 'medium', 'large'].includes(size)) return;
+        settings.fontSize = size;
+        saveSettings();
+        renderControls();
+        scheduleSync(0);
+      });
+    });
+
+    refreshInput.addEventListener('change', () => {
+      const value = clamp(Math.round(Number(refreshInput.value) || DEFAULT_SETTINGS.refreshMinutes), 1, 120);
+      settings.refreshMinutes = value;
+      saveSettings();
+      renderControls();
+      scheduleSync(0);
+    });
+
+    syncBtn.addEventListener('click', () => {
+      sendConfigUpdate(true);
+    });
+
+    // =========================================================================
+    // Google Cast Sender SDK Integration & Messaging
+    // =========================================================================
+    function buildPayload() {
+      return {
+        type: 'CONFIG_UPDATE',
+        feeds: feeds.filter((f) => f.active).map((f) => f.url),
+        speed: settings.speed,
+        fontSize: settings.fontSize,
+        refreshMinutes: settings.refreshMinutes
+      };
+    }
+
+    function scheduleSync(delayMs = 100) {
+      clearTimeout(syncDebounceTimer);
+      syncDebounceTimer = setTimeout(() => {
+        sendConfigUpdate(false);
+      }, delayMs);
+    }
+
+    function sendConfigUpdate(isManual) {
+      const payload = buildPayload();
+
+      if (!castSession) {
+        if (isManual) {
+          syncFeedbackEl.textContent = 'Saved locally. Click the Cast icon in the header to connect a TV.';
+        }
+        return;
+      }
+
+      castSession
+        .sendMessage(NAMESPACE, payload)
+        .then(() => {
+          const activeCount = payload.feeds.length;
+          syncFeedbackEl.textContent =
+            `Synced ${activeCount} active feed${activeCount === 1 ? '' : 's'} at ${formatTime(new Date())}.`;
+        })
+        .catch((err) => {
+          console.error('Failed to send Cast message:', err);
+          syncFeedbackEl.textContent = 'Failed to sync with TV. Check receiver connection.';
+        });
+    }
+
+    function updateCastUiFromContext(context) {
+      const castState = context.getCastState();
+      const session = context.getCurrentSession();
+      castSession = session || null;
+
+      switch (castState) {
+        case cast.framework.CastState.CONNECTED: {
+          const deviceName = session?.getCastDevice()?.friendlyName || 'TV';
+          setCastStatus(`Connected to ${deviceName}`, 'connected');
+          break;
+        }
+        case cast.framework.CastState.CONNECTING:
+          setCastStatus('Connecting to TV…', 'connecting');
+          break;
+        case cast.framework.CastState.NOT_CONNECTED:
+          setCastStatus('Ready to cast', '');
+          break;
+        case cast.framework.CastState.NO_DEVICES_AVAILABLE:
+        default:
+          setCastStatus('No Cast devices found', '');
+          break;
+      }
+    }
+
+    function initializeCastApi() {
+      if (APPLICATION_ID === 'YOUR_CAST_APP_ID') {
+        setupNoticeEl.classList.add('visible');
+        setCastStatus('Set APPLICATION_ID first', 'warning');
+        return;
+      }
+
+      try {
+        const context = cast.framework.CastContext.getInstance();
+        context.setOptions({
+          receiverApplicationId: APPLICATION_ID,
+          autoJoinPolicy: chrome.cast.AutoJoinPolicy.ORIGIN_SCOPED
+        });
+
+        castReady = true;
+        updateCastUiFromContext(context);
+
+        context.addEventListener(
+          cast.framework.CastContextEventType.CAST_STATE_CHANGED,
+          () => updateCastUiFromContext(context)
+        );
+
+        context.addEventListener(
+          cast.framework.CastContextEventType.SESSION_STATE_CHANGED,
+          (event) => {
+            updateCastUiFromContext(context);
+            if (
+              event.sessionState === cast.framework.SessionState.SESSION_STARTED ||
+              event.sessionState === cast.framework.SessionState.SESSION_RESUMED
+            ) {
+              // Push current feeds and settings automatically upon connecting.
+              sendConfigUpdate(false);
+            } else if (event.sessionState === cast.framework.SessionState.SESSION_ENDED) {
+              castSession = null;
+              syncFeedbackEl.textContent = 'Cast session ended. Changes continue saving locally.';
+            }
+          }
+        );
+      } catch (err) {
+        console.error('Cast SDK initialization error:', err);
+        setCastStatus('Cast SDK unavailable', 'warning');
+      }
+    }
+
+    // Required global callback invoked by the Cast Sender SDK once loaded.
+    window['__onGCastApiAvailable'] = function (isAvailable) {
+      if (isAvailable) {
+        initializeCastApi();
+      } else {
+        setCastStatus('Cast unavailable in this browser', 'warning');
+      }
+    };
+
+    // Detect non-Chrome / file:// fallback after a short delay if SDK never calls back.
+    setTimeout(() => {
+      if (!castReady && castStatusTextEl.textContent === 'Initializing Cast…') {
+        if (APPLICATION_ID === 'YOUR_CAST_APP_ID') {
+          setupNoticeEl.classList.add('visible');
+          setCastStatus('Set APPLICATION_ID first', 'warning');
+        } else {
+          setCastStatus('Use Chrome over HTTPS to cast', 'warning');
+        }
+      }
+    }, 3500);
+
+    // =========================================================================
+    // Boot
+    // =========================================================================
+    loadState();
+    renderControls();
+    renderFeeds();
+  </script>
+
+  <!-- Official Google Cast Sender SDK -->
+  <script src="https://www.gstatic.com/cv/js/sender/v1/cast_sender.js?loadCastFramework=1"></script>
+</body>
+</html>

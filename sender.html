@@ -316,21 +316,200 @@
       color: var(--success);
     }
 
-    /* Feed list */
+    /* Feed actions & inline add rows */
+    .feed-actions-bar {
+      display: flex;
+      align-items: center;
+      gap: 10px;
+      flex-wrap: wrap;
+      margin-bottom: 12px;
+    }
+
+    .inline-add-row {
+      display: flex;
+      align-items: center;
+      gap: 8px;
+      padding: 10px 12px;
+      margin-bottom: 12px;
+      background: var(--surface-elevated);
+      border: 1px solid rgba(56, 189, 248, 0.35);
+      border-radius: var(--radius-sm);
+      flex-wrap: wrap;
+    }
+
+    .inline-add-row input[type="url"],
+    .inline-add-row input[type="text"] {
+      flex: 1 1 180px;
+      min-width: 140px;
+      padding: 8px 10px;
+      font-size: 0.86rem;
+    }
+
+    .inline-add-row.category-inline {
+      margin: 6px 0 8px 0;
+    }
+
+    .inline-add-row .btn {
+      padding: 8px 14px;
+      font-size: 0.84rem;
+    }
+
+    /* Feed list & categories */
     .feed-list {
       list-style: none;
       margin: 0;
       padding: 0;
       display: flex;
       flex-direction: column;
+      gap: 10px;
+    }
+
+    .uncategorized-section {
+      display: flex;
+      flex-direction: column;
       gap: 8px;
+    }
+
+    .category-group {
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      background: rgba(11, 15, 23, 0.35);
+      overflow: hidden;
+    }
+
+    .category-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      padding: 10px 12px;
+      background: var(--surface-elevated);
+      border-bottom: 1px solid var(--border);
+      flex-wrap: wrap;
+    }
+
+    .category-group.collapsed .category-header {
+      border-bottom-color: transparent;
+    }
+
+    .category-toggle-btn {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      padding: 4px 6px;
+      background: transparent;
+      border: none;
+      color: var(--text);
+      font-size: 0.9rem;
+      font-weight: 600;
+      cursor: pointer;
+      min-width: 0;
+      flex: 1;
+      justify-content: flex-start;
+      text-align: left;
+    }
+
+    .category-toggle-btn:hover {
+      color: var(--accent);
+    }
+
+    .category-chevron {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 16px;
+      height: 16px;
+      transition: transform 0.15s ease;
+      flex-shrink: 0;
+      color: var(--text-muted);
+    }
+
+    .category-group.collapsed .category-chevron {
+      transform: rotate(-90deg);
+    }
+
+    .category-name {
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .category-count {
+      font-size: 0.76rem;
+      font-weight: 500;
+      color: var(--text-muted);
+      background: rgba(148, 163, 184, 0.12);
+      padding: 2px 7px;
+      border-radius: 999px;
+      flex-shrink: 0;
+    }
+
+    .category-actions {
+      display: flex;
+      align-items: center;
+      gap: 6px;
+      flex-shrink: 0;
+    }
+
+    .category-body {
+      padding: 8px 10px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 8px;
+    }
+
+    .category-group.collapsed .category-body {
+      display: none;
+    }
+
+    .category-empty {
+      font-size: 0.8rem;
+      color: var(--text-muted);
+      padding: 8px 10px;
+      font-style: italic;
+    }
+
+    .btn-compact {
+      padding: 5px 10px;
+      font-size: 0.78rem;
+      border-radius: 6px;
+    }
+
+    .btn-icon {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      width: 32px;
+      height: 32px;
+      padding: 0;
+      border-radius: 6px;
+      background: transparent;
+      border: 1px solid transparent;
+      color: var(--text-muted);
+      cursor: pointer;
+      flex-shrink: 0;
+      transition: background 0.15s ease, color 0.15s ease, border-color 0.15s ease;
+    }
+
+    .btn-icon:hover {
+      background: rgba(148, 163, 184, 0.14);
+      color: var(--text);
+    }
+
+    .btn-icon.is-visible {
+      color: var(--accent);
+    }
+
+    .btn-icon.is-hidden {
+      color: var(--text-muted);
+      opacity: 0.75;
     }
 
     .feed-item {
       display: flex;
       align-items: center;
-      gap: 12px;
-      padding: 12px 14px;
+      gap: 10px;
+      padding: 10px 12px;
       background: var(--surface-elevated);
       border: 1px solid var(--border);
       border-radius: var(--radius-sm);
@@ -338,14 +517,13 @@
     }
 
     .feed-item.inactive {
-      opacity: 0.58;
+      opacity: 0.55;
     }
 
-    .feed-item input[type="checkbox"] {
-      width: 18px;
-      height: 18px;
-      accent-color: var(--accent);
-      cursor: pointer;
+    .feed-item-actions {
+      display: flex;
+      align-items: center;
+      gap: 4px;
       flex-shrink: 0;
     }
 
@@ -378,6 +556,57 @@
       font-size: 0.9rem;
       border: 1px dashed var(--border);
       border-radius: var(--radius-sm);
+    }
+
+    /* Conflict modal dialog */
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(6, 10, 18, 0.72);
+      display: none;
+      align-items: center;
+      justify-content: center;
+      padding: 16px;
+      z-index: 1000;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-dialog {
+      width: 100%;
+      max-width: 440px;
+      background: var(--surface);
+      border: 1px solid var(--border);
+      border-radius: var(--radius);
+      padding: 20px;
+      box-shadow: 0 20px 50px rgba(0, 0, 0, 0.5);
+    }
+
+    .modal-dialog h3 {
+      margin: 0 0 8px;
+      font-size: 1rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .modal-dialog p {
+      margin: 0 0 18px;
+      font-size: 0.88rem;
+      color: var(--text-muted);
+      line-height: 1.5;
+    }
+
+    .modal-dialog strong {
+      color: var(--text);
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 10px;
+      flex-wrap: wrap;
     }
 
     /* Playback controls */
@@ -724,22 +953,12 @@
         <span id="feedCount" class="meta-count">0 active</span>
       </div>
 
-      <form id="addFeedForm" class="add-feed-form" novalidate>
-        <input
-          id="feedUrlInput"
-          type="url"
-          placeholder="https://example.com/feed.xml"
-          aria-label="RSS or Atom feed URL"
-          required
-        />
-        <input
-          id="feedLabelInput"
-          type="text"
-          placeholder="Custom label (optional)"
-          aria-label="Custom feed label"
-        />
-        <button type="submit" class="btn btn-primary">Add Feed</button>
-      </form>
+      <div class="feed-actions-bar">
+        <button id="topAddFeedBtn" type="button" class="btn btn-primary">+ Add Feed</button>
+        <button id="topAddCategoryBtn" type="button" class="btn btn-secondary">+ Add Category</button>
+      </div>
+
+      <div id="topAddContainer"></div>
 
       <div class="toolbar">
         <div>
@@ -754,12 +973,24 @@
         <span id="feedFeedback" class="feedback" role="status" aria-live="polite"></span>
       </div>
 
-      <ul id="feedList" class="feed-list" aria-label="Saved feeds"></ul>
+      <div id="feedList" class="feed-list" aria-label="Saved feeds"></div>
     </section>
 
     <footer>
       Preview TV layout locally: <a href="receiver.html?demo=1">receiver.html?demo=1</a>
     </footer>
+  </div>
+
+  <!-- Conflict confirmation modal for manual duplicate feed addition -->
+  <div id="conflictModal" class="modal-backdrop" role="dialog" aria-modal="true" aria-labelledby="conflictTitle">
+    <div class="modal-dialog">
+      <h3 id="conflictTitle">Feed already exists</h3>
+      <p id="conflictMessage"></p>
+      <div class="modal-actions">
+        <button id="conflictKeepBtn" type="button" class="btn btn-secondary">Keep it where it is</button>
+        <button id="conflictMoveBtn" type="button" class="btn btn-primary">Move it</button>
+      </div>
+    </div>
   </div>
 
   <script>
@@ -770,6 +1001,7 @@
     const NAMESPACE = 'urn:x-cast:com.custom.rssscroller';
 
     const STORAGE_KEY_FEEDS = 'feedcast_feeds_v1';
+    const STORAGE_KEY_CATEGORIES = 'feedcast_categories_v1';
     const STORAGE_KEY_SETTINGS = 'feedcast_settings_v1';
 
     const DEFAULT_FEEDS = [
@@ -777,13 +1009,15 @@
         id: 'default-cbc',
         url: 'https://www.cbc.ca/webfeed/rss/rss-topstories',
         title: 'CBC News Top Stories',
-        active: true
+        category: null,
+        visible: true
       },
       {
         id: 'default-nasa',
         url: 'https://www.nasa.gov/rss/dyn/breaking_news.rss',
         title: 'NASA Breaking News',
-        active: true
+        category: null,
+        visible: true
       }
     ];
 
@@ -800,6 +1034,10 @@
     // Application State
     // =========================================================================
     let feeds = [];
+    let categories = []; // User-created category names (including empty ones)
+    let collapsedCategories = new Set(); // UI-only collapse state (category key lowercase)
+    let activeTopInline = null; // null | 'feed' | 'category'
+    let activeCategoryInline = null; // category name string | null
     let settings = { ...DEFAULT_SETTINGS };
     let castSession = null;
     let castReady = false;
@@ -820,13 +1058,17 @@
     const refreshInput = document.getElementById('refreshInput');
     const syncBtn = document.getElementById('syncBtn');
     const syncFeedbackEl = document.getElementById('syncFeedback');
-    const addFeedForm = document.getElementById('addFeedForm');
-    const feedUrlInput = document.getElementById('feedUrlInput');
-    const feedLabelInput = document.getElementById('feedLabelInput');
+    const topAddFeedBtn = document.getElementById('topAddFeedBtn');
+    const topAddCategoryBtn = document.getElementById('topAddCategoryBtn');
+    const topAddContainer = document.getElementById('topAddContainer');
     const opmlInput = document.getElementById('opmlInput');
     const feedFeedbackEl = document.getElementById('feedFeedback');
     const feedListEl = document.getElementById('feedList');
     const feedCountEl = document.getElementById('feedCount');
+    const conflictModal = document.getElementById('conflictModal');
+    const conflictMessage = document.getElementById('conflictMessage');
+    const conflictKeepBtn = document.getElementById('conflictKeepBtn');
+    const conflictMoveBtn = document.getElementById('conflictMoveBtn');
 
     // =========================================================================
     // Persistence Helpers (localStorage)
@@ -840,12 +1082,46 @@
           saveFeeds();
         } else {
           const parsed = JSON.parse(rawFeeds);
-          feeds = Array.isArray(parsed) ? parsed.filter((f) => f && typeof f.url === 'string') : [];
+          feeds = Array.isArray(parsed)
+            ? parsed
+                .filter((f) => f && typeof f.url === 'string')
+                .map((f) => ({
+                  id: f.id || generateId(),
+                  url: f.url,
+                  title: f.title || labelFromUrl(f.url),
+                  category: typeof f.category === 'string' && f.category.trim() ? f.category.trim() : null,
+                  visible: typeof f.visible === 'boolean'
+                    ? f.visible
+                    : (typeof f.active === 'boolean' ? f.active : true)
+                }))
+            : [];
         }
       } catch (err) {
         console.warn('Could not read saved feeds from localStorage:', err);
         feeds = DEFAULT_FEEDS.map((item) => ({ ...item }));
       }
+
+      try {
+        const rawCategories = localStorage.getItem(STORAGE_KEY_CATEGORIES);
+        if (rawCategories) {
+          const parsedCats = JSON.parse(rawCategories);
+          categories = Array.isArray(parsedCats)
+            ? parsedCats.filter((c) => typeof c === 'string' && c.trim()).map((c) => c.trim())
+            : [];
+        } else {
+          categories = [];
+        }
+      } catch (err) {
+        console.warn('Could not read saved categories from localStorage:', err);
+        categories = [];
+      }
+
+      // Ensure any category referenced by a saved feed is tracked (case-insensitive dedupe).
+      feeds.forEach((f) => {
+        if (f.category) {
+          ensureCategory(f.category);
+        }
+      });
 
       try {
         const rawSettings = localStorage.getItem(STORAGE_KEY_SETTINGS);
@@ -885,6 +1161,14 @@
       }
     }
 
+    function saveCategories() {
+      try {
+        localStorage.setItem(STORAGE_KEY_CATEGORIES, JSON.stringify(categories));
+      } catch (err) {
+        console.warn('Could not save categories:', err);
+      }
+    }
+
     function saveSettings() {
       try {
         localStorage.setItem(STORAGE_KEY_SETTINGS, JSON.stringify(settings));
@@ -915,7 +1199,33 @@
     }
 
     function urlDedupeKey(url) {
-      return url.trim().replace(/\/+$/, '').toLowerCase();
+      const trimmed = (url || '').trim();
+      if (!trimmed) return '';
+      try {
+        const parsed = new URL(trimmed);
+        const host = parsed.hostname.toLowerCase();
+        const protocol = parsed.protocol.toLowerCase();
+        const path = parsed.pathname.replace(/\/+$/, '');
+        return `${protocol}//${host}${parsed.port ? ':' + parsed.port : ''}${path}${parsed.search}`;
+      } catch {
+        return trimmed.replace(/\/+$/, '').toLowerCase();
+      }
+    }
+
+    function findMatchingCategoryName(name) {
+      if (!name) return null;
+      const lower = name.trim().toLowerCase();
+      if (!lower) return null;
+      return categories.find((c) => c.toLowerCase() === lower) || null;
+    }
+
+    function ensureCategory(name) {
+      const trimmed = (name || '').trim();
+      if (!trimmed) return null;
+      const existing = findMatchingCategoryName(trimmed);
+      if (existing) return existing;
+      categories.push(trimmed);
+      return trimmed;
     }
 
     function labelFromUrl(url) {
@@ -949,6 +1259,246 @@
     function setCastStatus(text, stateClass = '') {
       castStatusTextEl.textContent = text;
       castStatusEl.className = 'status-pill' + (stateClass ? ' ' + stateClass : '');
+    }
+
+    function createEyeIcon(visible) {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('width', '17');
+      svg.setAttribute('height', '17');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', '2');
+      svg.setAttribute('stroke-linecap', 'round');
+      svg.setAttribute('stroke-linejoin', 'round');
+      svg.setAttribute('aria-hidden', 'true');
+
+      if (visible) {
+        svg.innerHTML =
+          '<path d="M1 12s4-8 11-8 11 8 11 8-4 8-11 8-11-8-11-8z"></path>' +
+          '<circle cx="12" cy="12" r="3"></circle>';
+      } else {
+        svg.innerHTML =
+          '<path d="M17.94 17.94A10.07 10.07 0 0 1 12 20c-7 0-11-8-11-8a18.45 18.45 0 0 1 5.06-5.94M9.9 4.24A9.12 9.12 0 0 1 12 4c7 0 11 8 11 8a18.5 18.5 0 0 1-2.16 3.19m-6.72-1.07a3 3 0 1 1-4.24-4.24"></path>' +
+          '<line x1="1" y1="1" x2="23" y2="23"></line>';
+      }
+      return svg;
+    }
+
+    function createChevronIcon() {
+      const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+      svg.setAttribute('width', '14');
+      svg.setAttribute('height', '14');
+      svg.setAttribute('viewBox', '0 0 24 24');
+      svg.setAttribute('fill', 'none');
+      svg.setAttribute('stroke', 'currentColor');
+      svg.setAttribute('stroke-width', '2.5');
+      svg.setAttribute('stroke-linecap', 'round');
+      svg.setAttribute('stroke-linejoin', 'round');
+      svg.setAttribute('aria-hidden', 'true');
+      svg.innerHTML = '<polyline points="6 9 12 15 18 9"></polyline>';
+      return svg;
+    }
+
+    // =========================================================================
+    // Conflict Confirmation Modal (for manual duplicate feed additions)
+    // =========================================================================
+    function showConflictModal(feedTitle, existingCategory, targetCategory) {
+      return new Promise((resolve) => {
+        const fromLabel = existingCategory ? `"${existingCategory}"` : 'Top Level (uncategorized)';
+        const toLabel = targetCategory ? `"${targetCategory}"` : 'Top Level (uncategorized)';
+
+        conflictMessage.innerHTML = '';
+        const text1 = document.createTextNode('“' + feedTitle + '” is already in ');
+        const fromStrong = document.createElement('strong');
+        fromStrong.textContent = fromLabel;
+        const text2 = document.createTextNode('. Do you want to keep it where it is, or move it to ');
+        const toStrong = document.createElement('strong');
+        toStrong.textContent = toLabel;
+        const text3 = document.createTextNode('?');
+        conflictMessage.appendChild(text1);
+        conflictMessage.appendChild(fromStrong);
+        conflictMessage.appendChild(text2);
+        conflictMessage.appendChild(toStrong);
+        conflictMessage.appendChild(text3);
+
+        conflictMoveBtn.textContent = targetCategory
+          ? `Move to "${targetCategory}"`
+          : 'Move to top level';
+
+        conflictModal.classList.add('open');
+        conflictKeepBtn.focus();
+
+        function cleanup(choice) {
+          conflictModal.classList.remove('open');
+          conflictKeepBtn.removeEventListener('click', onKeep);
+          conflictMoveBtn.removeEventListener('click', onMove);
+          document.removeEventListener('keydown', onKey);
+          resolve(choice);
+        }
+
+        function onKeep() { cleanup('keep'); }
+        function onMove() { cleanup('move'); }
+        function onKey(e) {
+          if (e.key === 'Escape') cleanup('keep');
+        }
+
+        conflictKeepBtn.addEventListener('click', onKeep);
+        conflictMoveBtn.addEventListener('click', onMove);
+        document.addEventListener('keydown', onKey);
+      });
+    }
+
+    // =========================================================================
+    // Inline Add Rows
+    // =========================================================================
+    function buildInlineFeedRow(targetCategory, onClose) {
+      const form = document.createElement('form');
+      form.className = 'inline-add-row' + (targetCategory ? ' category-inline' : '');
+      form.noValidate = true;
+
+      const urlInput = document.createElement('input');
+      urlInput.type = 'url';
+      urlInput.placeholder = 'https://example.com/feed.xml';
+      urlInput.setAttribute('aria-label', 'RSS or Atom feed URL');
+
+      const labelInput = document.createElement('input');
+      labelInput.type = 'text';
+      labelInput.placeholder = 'Custom label (optional)';
+      labelInput.setAttribute('aria-label', 'Custom feed label');
+
+      const applyBtn = document.createElement('button');
+      applyBtn.type = 'submit';
+      applyBtn.className = 'btn btn-primary';
+      applyBtn.textContent = 'Apply';
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'btn btn-secondary';
+      cancelBtn.textContent = 'Cancel';
+      cancelBtn.addEventListener('click', () => {
+        onClose();
+      });
+
+      form.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          onClose();
+        }
+      });
+
+      form.addEventListener('submit', async (event) => {
+        event.preventDefault();
+        const result = await addFeedManual(urlInput.value, labelInput.value, targetCategory);
+        if (!result.ok) {
+          if (result.reason === 'invalid') {
+            setFeedFeedback('Please enter a valid http:// or https:// RSS/Atom URL.', 'error');
+            urlInput.focus();
+          } else if (result.reason === 'kept') {
+            setFeedFeedback(`Kept "${result.title}" in its existing location.`);
+            onClose();
+          }
+          return;
+        }
+
+        saveFeeds();
+        saveCategories();
+        onClose();
+        if (result.moved) {
+          const dest = targetCategory ? `"${targetCategory}"` : 'Top Level';
+          setFeedFeedback(`Moved "${result.title}" to ${dest}.`, 'success');
+        } else {
+          setFeedFeedback(`Added "${result.title}".`, 'success');
+        }
+        scheduleSync();
+      });
+
+      form.appendChild(urlInput);
+      form.appendChild(labelInput);
+      form.appendChild(applyBtn);
+      form.appendChild(cancelBtn);
+
+      setTimeout(() => urlInput.focus(), 0);
+      return form;
+    }
+
+    function buildInlineCategoryRow(onClose) {
+      const form = document.createElement('form');
+      form.className = 'inline-add-row';
+      form.noValidate = true;
+
+      const nameInput = document.createElement('input');
+      nameInput.type = 'text';
+      nameInput.placeholder = 'Category name (e.g., Tech News)';
+      nameInput.setAttribute('aria-label', 'Category name');
+
+      const applyBtn = document.createElement('button');
+      applyBtn.type = 'submit';
+      applyBtn.className = 'btn btn-primary';
+      applyBtn.textContent = 'Apply';
+
+      const cancelBtn = document.createElement('button');
+      cancelBtn.type = 'button';
+      cancelBtn.className = 'btn btn-secondary';
+      cancelBtn.textContent = 'Cancel';
+      cancelBtn.addEventListener('click', () => {
+        onClose();
+      });
+
+      form.addEventListener('keydown', (e) => {
+        if (e.key === 'Escape') {
+          onClose();
+        }
+      });
+
+      form.addEventListener('submit', (event) => {
+        event.preventDefault();
+        const raw = nameInput.value.trim();
+        if (!raw) {
+          setFeedFeedback('Please enter a category name.', 'error');
+          nameInput.focus();
+          return;
+        }
+
+        const existing = findMatchingCategoryName(raw);
+        if (existing) {
+          setFeedFeedback(`Category "${existing}" already exists.`, 'error');
+          nameInput.focus();
+          return;
+        }
+
+        categories.push(raw);
+        saveCategories();
+        onClose();
+        setFeedFeedback(`Created category "${raw}".`, 'success');
+      });
+
+      form.appendChild(nameInput);
+      form.appendChild(applyBtn);
+      form.appendChild(cancelBtn);
+
+      setTimeout(() => nameInput.focus(), 0);
+      return form;
+    }
+
+    function renderTopInline() {
+      topAddContainer.innerHTML = '';
+      if (activeTopInline === 'feed') {
+        topAddContainer.appendChild(
+          buildInlineFeedRow(null, () => {
+            activeTopInline = null;
+            renderTopInline();
+            renderFeeds();
+          })
+        );
+      } else if (activeTopInline === 'category') {
+        topAddContainer.appendChild(
+          buildInlineCategoryRow(() => {
+            activeTopInline = null;
+            renderTopInline();
+            renderFeeds();
+          })
+        );
+      }
     }
 
     // =========================================================================
@@ -986,73 +1536,227 @@
       refreshInput.value = String(settings.refreshMinutes);
     }
 
+    function createFeedItemElement(feed) {
+      const li = document.createElement('div');
+      li.className = 'feed-item' + (feed.visible ? '' : ' inactive');
+
+      const info = document.createElement('div');
+      info.className = 'feed-info';
+
+      const title = document.createElement('div');
+      title.className = 'feed-title';
+      title.textContent = feed.title || labelFromUrl(feed.url);
+
+      const url = document.createElement('div');
+      url.className = 'feed-url';
+      url.textContent = feed.url;
+
+      info.appendChild(title);
+      info.appendChild(url);
+
+      const actions = document.createElement('div');
+      actions.className = 'feed-item-actions';
+
+      const toggleBtn = document.createElement('button');
+      toggleBtn.type = 'button';
+      toggleBtn.className = 'btn-icon ' + (feed.visible ? 'is-visible' : 'is-hidden');
+      toggleBtn.title = feed.visible ? 'Hide feed from TV' : 'Show feed on TV';
+      toggleBtn.setAttribute('aria-label', `${feed.visible ? 'Hide' : 'Show'} ${feed.title || feed.url}`);
+      toggleBtn.setAttribute('aria-pressed', String(Boolean(feed.visible)));
+      toggleBtn.appendChild(createEyeIcon(feed.visible));
+      toggleBtn.addEventListener('click', () => {
+        feed.visible = !feed.visible;
+        saveFeeds();
+        renderFeeds();
+        scheduleSync();
+      });
+
+      const deleteBtn = document.createElement('button');
+      deleteBtn.type = 'button';
+      deleteBtn.className = 'btn-danger btn-compact';
+      deleteBtn.textContent = 'Delete';
+      deleteBtn.setAttribute('aria-label', `Delete ${feed.title || feed.url}`);
+      deleteBtn.addEventListener('click', () => {
+        feeds = feeds.filter((item) => item.id !== feed.id);
+        saveFeeds();
+        renderFeeds();
+        setFeedFeedback(`Removed "${feed.title || labelFromUrl(feed.url)}".`);
+        scheduleSync();
+      });
+
+      actions.appendChild(toggleBtn);
+      actions.appendChild(deleteBtn);
+
+      li.appendChild(info);
+      li.appendChild(actions);
+      return li;
+    }
+
     function renderFeeds() {
-      const activeCount = feeds.filter((f) => f.active).length;
-      feedCountEl.textContent = `${activeCount} active of ${feeds.length}`;
+      const visibleCount = feeds.filter((f) => f.visible).length;
+      feedCountEl.textContent = `${visibleCount} visible of ${feeds.length}`;
 
       feedListEl.innerHTML = '';
 
-      if (feeds.length === 0) {
-        const empty = document.createElement('li');
+      const uncategorized = feeds.filter((f) => !f.category);
+      if (feeds.length === 0 && categories.length === 0) {
+        const empty = document.createElement('div');
         empty.className = 'empty-state';
-        empty.textContent = 'No feeds saved yet. Add an RSS/Atom URL above or import an OPML file.';
+        empty.textContent = 'No feeds saved yet. Click "Add Feed", "Add Category", or import an OPML file.';
         feedListEl.appendChild(empty);
         return;
       }
 
-      feeds.forEach((feed) => {
-        const li = document.createElement('li');
-        li.className = 'feed-item' + (feed.active ? '' : ' inactive');
+      // 1. Uncategorized top-level feeds
+      if (uncategorized.length > 0) {
+        const section = document.createElement('div');
+        section.className = 'uncategorized-section';
+        uncategorized.forEach((feed) => {
+          section.appendChild(createFeedItemElement(feed));
+        });
+        feedListEl.appendChild(section);
+      }
 
-        const checkbox = document.createElement('input');
-        checkbox.type = 'checkbox';
-        checkbox.checked = Boolean(feed.active);
-        checkbox.setAttribute('aria-label', `Toggle ${feed.title || feed.url}`);
-        checkbox.addEventListener('change', () => {
-          feed.active = checkbox.checked;
+      // 2. Single-level collapsible category groups
+      categories.forEach((catName) => {
+        const catLower = catName.toLowerCase();
+        const catFeeds = feeds.filter((f) => f.category && f.category.toLowerCase() === catLower);
+        const isCollapsed = collapsedCategories.has(catLower);
+        const anyVisible = catFeeds.some((f) => f.visible);
+
+        const group = document.createElement('div');
+        group.className = 'category-group' + (isCollapsed ? ' collapsed' : '');
+
+        const header = document.createElement('div');
+        header.className = 'category-header';
+
+        const toggleCollapseBtn = document.createElement('button');
+        toggleCollapseBtn.type = 'button';
+        toggleCollapseBtn.className = 'category-toggle-btn';
+        toggleCollapseBtn.setAttribute('aria-expanded', String(!isCollapsed));
+
+        const chevron = document.createElement('span');
+        chevron.className = 'category-chevron';
+        chevron.appendChild(createChevronIcon());
+
+        const nameSpan = document.createElement('span');
+        nameSpan.className = 'category-name';
+        nameSpan.textContent = catName;
+
+        const countSpan = document.createElement('span');
+        countSpan.className = 'category-count';
+        countSpan.textContent = String(catFeeds.length);
+
+        toggleCollapseBtn.appendChild(chevron);
+        toggleCollapseBtn.appendChild(nameSpan);
+        toggleCollapseBtn.appendChild(countSpan);
+        toggleCollapseBtn.addEventListener('click', () => {
+          if (collapsedCategories.has(catLower)) {
+            collapsedCategories.delete(catLower);
+          } else {
+            collapsedCategories.add(catLower);
+          }
+          renderFeeds();
+        });
+
+        const actions = document.createElement('div');
+        actions.className = 'category-actions';
+
+        const addCatFeedBtn = document.createElement('button');
+        addCatFeedBtn.type = 'button';
+        addCatFeedBtn.className = 'btn btn-secondary btn-compact';
+        addCatFeedBtn.textContent = '+ Add Feed';
+        addCatFeedBtn.setAttribute('aria-label', `Add feed to ${catName}`);
+        addCatFeedBtn.addEventListener('click', () => {
+          activeTopInline = null;
+          renderTopInline();
+          collapsedCategories.delete(catLower);
+          activeCategoryInline = activeCategoryInline === catName ? null : catName;
+          renderFeeds();
+        });
+
+        const hideShowBtn = document.createElement('button');
+        hideShowBtn.type = 'button';
+        hideShowBtn.className = 'btn btn-secondary btn-compact';
+        hideShowBtn.textContent = anyVisible ? 'Hide' : 'Show';
+        hideShowBtn.title = anyVisible
+          ? `Hide all feeds in "${catName}"`
+          : `Show all feeds in "${catName}"`;
+        hideShowBtn.disabled = catFeeds.length === 0;
+        hideShowBtn.setAttribute('aria-label', `${anyVisible ? 'Hide' : 'Show'} all feeds in ${catName}`);
+        hideShowBtn.addEventListener('click', () => {
+          const nextVisible = !anyVisible;
+          catFeeds.forEach((f) => { f.visible = nextVisible; });
           saveFeeds();
           renderFeeds();
           scheduleSync();
         });
 
-        const info = document.createElement('div');
-        info.className = 'feed-info';
-
-        const title = document.createElement('div');
-        title.className = 'feed-title';
-        title.textContent = feed.title || labelFromUrl(feed.url);
-
-        const url = document.createElement('div');
-        url.className = 'feed-url';
-        url.textContent = feed.url;
-
-        info.appendChild(title);
-        info.appendChild(url);
-
-        const deleteBtn = document.createElement('button');
-        deleteBtn.type = 'button';
-        deleteBtn.className = 'btn-danger';
-        deleteBtn.textContent = 'Delete';
-        deleteBtn.setAttribute('aria-label', `Delete ${feed.title || feed.url}`);
-        deleteBtn.addEventListener('click', () => {
-          feeds = feeds.filter((item) => item.id !== feed.id);
+        const deleteCatBtn = document.createElement('button');
+        deleteCatBtn.type = 'button';
+        deleteCatBtn.className = 'btn-danger btn-compact';
+        deleteCatBtn.textContent = 'Delete';
+        deleteCatBtn.setAttribute('aria-label', `Delete category ${catName}`);
+        deleteCatBtn.addEventListener('click', () => {
+          const msg = catFeeds.length > 0
+            ? `Delete category "${catName}" and its ${catFeeds.length} feed${catFeeds.length === 1 ? '' : 's'}?`
+            : `Delete empty category "${catName}"?`;
+          if (!window.confirm(msg)) return;
+          categories = categories.filter((c) => c.toLowerCase() !== catLower);
+          feeds = feeds.filter((f) => !(f.category && f.category.toLowerCase() === catLower));
+          collapsedCategories.delete(catLower);
+          if (activeCategoryInline && activeCategoryInline.toLowerCase() === catLower) {
+            activeCategoryInline = null;
+          }
+          saveCategories();
           saveFeeds();
           renderFeeds();
-          setFeedFeedback(`Removed "${feed.title || labelFromUrl(feed.url)}".`);
+          setFeedFeedback(`Deleted category "${catName}".`);
           scheduleSync();
         });
 
-        li.appendChild(checkbox);
-        li.appendChild(info);
-        li.appendChild(deleteBtn);
-        feedListEl.appendChild(li);
+        actions.appendChild(addCatFeedBtn);
+        actions.appendChild(hideShowBtn);
+        actions.appendChild(deleteCatBtn);
+
+        header.appendChild(toggleCollapseBtn);
+        header.appendChild(actions);
+
+        const body = document.createElement('div');
+        body.className = 'category-body';
+
+        if (activeCategoryInline && activeCategoryInline.toLowerCase() === catLower) {
+          body.appendChild(
+            buildInlineFeedRow(catName, () => {
+              activeCategoryInline = null;
+              renderFeeds();
+            })
+          );
+        }
+
+        if (catFeeds.length === 0) {
+          const emptyNote = document.createElement('div');
+          emptyNote.className = 'category-empty';
+          emptyNote.textContent = 'No feeds in this category yet.';
+          body.appendChild(emptyNote);
+        } else {
+          catFeeds.forEach((feed) => {
+            body.appendChild(createFeedItemElement(feed));
+          });
+        }
+
+        group.appendChild(header);
+        group.appendChild(body);
+        feedListEl.appendChild(group);
       });
     }
 
     // =========================================================================
-    // Feed CRUD & OPML Import
+    // Feed CRUD & Smart OPML Import
+    // (Note: if OPML export is added later, preserve single-level <outline>
+    //  folder structure for categories.)
     // =========================================================================
-    function addFeed(rawUrl, rawLabel = '') {
+    function addFeedImport(rawUrl, rawLabel = '', category = null) {
       const normalized = normalizeUrl(rawUrl);
       if (!normalized) {
         return { ok: false, reason: 'invalid' };
@@ -1063,35 +1767,69 @@
         return { ok: false, reason: 'duplicate' };
       }
 
+      const resolvedCategory = category ? ensureCategory(category) : null;
       const title = rawLabel.trim() || labelFromUrl(normalized);
       feeds.push({
         id: generateId(),
         url: normalized,
         title,
-        active: true
+        category: resolvedCategory,
+        visible: true
       });
       return { ok: true, title };
     }
 
-    addFeedForm.addEventListener('submit', (event) => {
-      event.preventDefault();
-      const result = addFeed(feedUrlInput.value, feedLabelInput.value);
-
-      if (!result.ok) {
-        if (result.reason === 'invalid') {
-          setFeedFeedback('Please enter a valid http:// or https:// RSS/Atom URL.', 'error');
-        } else {
-          setFeedFeedback('That feed URL is already in your list.', 'error');
-        }
-        return;
+    async function addFeedManual(rawUrl, rawLabel = '', targetCategory = null) {
+      const normalized = normalizeUrl(rawUrl);
+      if (!normalized) {
+        return { ok: false, reason: 'invalid' };
       }
 
-      feedUrlInput.value = '';
-      feedLabelInput.value = '';
-      saveFeeds();
+      const key = urlDedupeKey(normalized);
+      const existing = feeds.find((f) => urlDedupeKey(f.url) === key);
+      if (existing) {
+        const sameCategory =
+          (existing.category || '').toLowerCase() === (targetCategory || '').toLowerCase();
+        if (sameCategory) {
+          setFeedFeedback(`"${existing.title}" is already in this location.`, 'error');
+          return { ok: false, reason: 'kept', title: existing.title };
+        }
+
+        const choice = await showConflictModal(existing.title, existing.category, targetCategory);
+        if (choice === 'move') {
+          existing.category = targetCategory ? ensureCategory(targetCategory) : null;
+          if (rawLabel.trim()) {
+            existing.title = rawLabel.trim();
+          }
+          return { ok: true, moved: true, title: existing.title };
+        }
+        return { ok: false, reason: 'kept', title: existing.title };
+      }
+
+      const resolvedCategory = targetCategory ? ensureCategory(targetCategory) : null;
+      const title = rawLabel.trim() || labelFromUrl(normalized);
+      feeds.push({
+        id: generateId(),
+        url: normalized,
+        title,
+        category: resolvedCategory,
+        visible: true
+      });
+      return { ok: true, moved: false, title };
+    }
+
+    topAddFeedBtn.addEventListener('click', () => {
+      activeCategoryInline = null;
+      activeTopInline = activeTopInline === 'feed' ? null : 'feed';
+      renderTopInline();
       renderFeeds();
-      setFeedFeedback(`Added "${result.title}".`, 'success');
-      scheduleSync();
+    });
+
+    topAddCategoryBtn.addEventListener('click', () => {
+      activeCategoryInline = null;
+      activeTopInline = activeTopInline === 'category' ? null : 'category';
+      renderTopInline();
+      renderFeeds();
     });
 
     opmlInput.addEventListener('change', async (event) => {
@@ -1116,8 +1854,19 @@
           const xmlUrl = node.getAttribute('xmlUrl') || node.getAttribute('xmlurl');
           if (!xmlUrl) return;
 
+          // Single-level folder extraction: immediate parent <outline> name if present;
+          // root <outline xmlUrl="..."> items remain null.
+          let category = null;
+          const parent = node.parentElement;
+          if (parent && parent.tagName && parent.tagName.toLowerCase() === 'outline') {
+            const parentName = (parent.getAttribute('text') || parent.getAttribute('title') || '').trim();
+            if (parentName) {
+              category = parentName;
+            }
+          }
+
           const label = node.getAttribute('text') || node.getAttribute('title') || '';
-          const result = addFeed(xmlUrl, label);
+          const result = addFeedImport(xmlUrl, label, category);
           if (result.ok) {
             addedCount += 1;
           } else {
@@ -1126,6 +1875,7 @@
         });
 
         if (addedCount > 0) {
+          saveCategories();
           saveFeeds();
           renderFeeds();
           scheduleSync();
@@ -1207,7 +1957,7 @@
     function buildPayload() {
       return {
         type: 'CONFIG_UPDATE',
-        feeds: feeds.filter((f) => f.active).map((f) => f.url),
+        feeds: feeds.filter((f) => f.visible).map((f) => f.url),
         speed: settings.speed,
         headlineFontSize: settings.headlineFontSize,
         bodyFontSize: settings.bodyFontSize,

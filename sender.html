@@ -383,9 +383,9 @@
     /* Playback controls */
     .controls-grid {
       display: grid;
-      grid-template-columns: repeat(3, 1fr);
+      grid-template-columns: repeat(2, 1fr);
       gap: 18px;
-      margin-bottom: 20px;
+      margin-bottom: 18px;
     }
 
     .control-group label {
@@ -443,6 +443,87 @@
       background: var(--accent);
       color: var(--accent-text);
       font-weight: 600;
+    }
+
+    /* Independent feature toggles */
+    .toggles-row {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 12px;
+      margin-bottom: 18px;
+    }
+
+    .toggle-card {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 14px;
+      padding: 12px 14px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      cursor: pointer;
+      user-select: none;
+      transition: border-color 0.15s ease;
+    }
+
+    .toggle-card:hover {
+      border-color: rgba(148, 163, 184, 0.35);
+    }
+
+    .toggle-label {
+      font-size: 0.88rem;
+      font-weight: 600;
+      color: var(--text);
+    }
+
+    .switch {
+      position: relative;
+      display: inline-block;
+      width: 44px;
+      height: 24px;
+      flex-shrink: 0;
+    }
+
+    .switch input {
+      opacity: 0;
+      width: 0;
+      height: 0;
+    }
+
+    .switch-track {
+      position: absolute;
+      inset: 0;
+      border-radius: 999px;
+      background: #273247;
+      border: 1px solid var(--border);
+      transition: background 0.18s ease, border-color 0.18s ease;
+    }
+
+    .switch-track::before {
+      content: "";
+      position: absolute;
+      top: 2px;
+      left: 2px;
+      width: 18px;
+      height: 18px;
+      border-radius: 50%;
+      background: #cbd5e1;
+      transition: transform 0.18s ease, background 0.18s ease;
+    }
+
+    .switch input:checked + .switch-track {
+      background: var(--accent);
+      border-color: var(--accent);
+    }
+
+    .switch input:checked + .switch-track::before {
+      transform: translateX(20px);
+      background: var(--accent-text);
+    }
+
+    .switch input:focus-visible + .switch-track {
+      box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25);
     }
 
     .sync-row {
@@ -516,7 +597,8 @@
         grid-template-columns: 1fr;
       }
 
-      .controls-grid {
+      .controls-grid,
+      .toggles-row {
         grid-template-columns: 1fr;
       }
 
@@ -574,24 +656,54 @@
         </div>
 
         <div class="control-group">
-          <label>
-            <span>Font Size</span>
-            <span id="fontSizeValue" class="control-value">Medium</span>
-          </label>
-          <div class="segmented" role="group" aria-label="Font size">
-            <button type="button" data-font-size="small">Small</button>
-            <button type="button" data-font-size="medium" class="active">Medium</button>
-            <button type="button" data-font-size="large">Large</button>
-          </div>
-        </div>
-
-        <div class="control-group">
           <label for="refreshInput">
             <span>Refresh Interval</span>
             <span class="control-value">Minutes</span>
           </label>
           <input id="refreshInput" type="number" min="1" max="120" step="1" value="10" />
         </div>
+
+        <div class="control-group">
+          <label>
+            <span>Headline Size</span>
+            <span id="headlineSizeValue" class="control-value">Medium</span>
+          </label>
+          <div class="segmented" role="group" aria-label="Headline font size">
+            <button type="button" data-headline-size="small">Small</button>
+            <button type="button" data-headline-size="medium" class="active">Medium</button>
+            <button type="button" data-headline-size="large">Large</button>
+          </div>
+        </div>
+
+        <div class="control-group">
+          <label>
+            <span>Body Text Size</span>
+            <span id="bodySizeValue" class="control-value">Medium</span>
+          </label>
+          <div class="segmented" role="group" aria-label="Body text font size">
+            <button type="button" data-body-size="small">Small</button>
+            <button type="button" data-body-size="medium" class="active">Medium</button>
+            <button type="button" data-body-size="large">Large</button>
+          </div>
+        </div>
+      </div>
+
+      <div class="toggles-row">
+        <label class="toggle-card" for="showSummariesToggle">
+          <span class="toggle-label">Show Article Summaries</span>
+          <span class="switch">
+            <input id="showSummariesToggle" type="checkbox" role="switch" checked />
+            <span class="switch-track" aria-hidden="true"></span>
+          </span>
+        </label>
+
+        <label class="toggle-card" for="showImagesToggle">
+          <span class="toggle-label">Show Feed Images</span>
+          <span class="switch">
+            <input id="showImagesToggle" type="checkbox" role="switch" checked />
+            <span class="switch-track" aria-hidden="true"></span>
+          </span>
+        </label>
       </div>
 
       <div class="sync-row">
@@ -672,8 +784,11 @@
 
     const DEFAULT_SETTINGS = {
       speed: 42,
-      fontSize: 'medium',
-      refreshMinutes: 10
+      headlineFontSize: 'medium',
+      bodyFontSize: 'medium',
+      refreshMinutes: 10,
+      showSummaries: true,
+      showImages: true
     };
 
     // =========================================================================
@@ -691,8 +806,12 @@
     const setupNoticeEl = document.getElementById('setupNotice');
     const speedSlider = document.getElementById('speedSlider');
     const speedValueEl = document.getElementById('speedValue');
-    const fontSizeValueEl = document.getElementById('fontSizeValue');
-    const fontSizeButtons = Array.from(document.querySelectorAll('[data-font-size]'));
+    const headlineSizeValueEl = document.getElementById('headlineSizeValue');
+    const headlineSizeButtons = Array.from(document.querySelectorAll('[data-headline-size]'));
+    const bodySizeValueEl = document.getElementById('bodySizeValue');
+    const bodySizeButtons = Array.from(document.querySelectorAll('[data-body-size]'));
+    const showSummariesToggle = document.getElementById('showSummariesToggle');
+    const showImagesToggle = document.getElementById('showImagesToggle');
     const refreshInput = document.getElementById('refreshInput');
     const syncBtn = document.getElementById('syncBtn');
     const syncFeedbackEl = document.getElementById('syncFeedback');
@@ -727,12 +846,24 @@
         const rawSettings = localStorage.getItem(STORAGE_KEY_SETTINGS);
         if (rawSettings) {
           const parsed = JSON.parse(rawSettings);
+          const legacySize = ['small', 'medium', 'large'].includes(parsed.fontSize)
+            ? parsed.fontSize
+            : null;
           settings = {
             speed: clamp(Number(parsed.speed) || DEFAULT_SETTINGS.speed, 10, 150),
-            fontSize: ['small', 'medium', 'large'].includes(parsed.fontSize)
-              ? parsed.fontSize
-              : DEFAULT_SETTINGS.fontSize,
-            refreshMinutes: clamp(Number(parsed.refreshMinutes) || DEFAULT_SETTINGS.refreshMinutes, 1, 120)
+            headlineFontSize: ['small', 'medium', 'large'].includes(parsed.headlineFontSize)
+              ? parsed.headlineFontSize
+              : (legacySize || DEFAULT_SETTINGS.headlineFontSize),
+            bodyFontSize: ['small', 'medium', 'large'].includes(parsed.bodyFontSize)
+              ? parsed.bodyFontSize
+              : (legacySize || DEFAULT_SETTINGS.bodyFontSize),
+            refreshMinutes: clamp(Number(parsed.refreshMinutes) || DEFAULT_SETTINGS.refreshMinutes, 1, 120),
+            showSummaries: typeof parsed.showSummaries === 'boolean'
+              ? parsed.showSummaries
+              : DEFAULT_SETTINGS.showSummaries,
+            showImages: typeof parsed.showImages === 'boolean'
+              ? parsed.showImages
+              : DEFAULT_SETTINGS.showImages
           };
         }
       } catch (err) {
@@ -822,13 +953,26 @@
       speedSlider.value = String(settings.speed);
       speedValueEl.textContent = `${settings.speed} px/s · ${speedLabel(settings.speed)}`;
 
-      const sizeLabel = settings.fontSize.charAt(0).toUpperCase() + settings.fontSize.slice(1);
-      fontSizeValueEl.textContent = sizeLabel;
-      fontSizeButtons.forEach((btn) => {
-        const isActive = btn.dataset.fontSize === settings.fontSize;
+      const headlineLabel =
+        settings.headlineFontSize.charAt(0).toUpperCase() + settings.headlineFontSize.slice(1);
+      headlineSizeValueEl.textContent = headlineLabel;
+      headlineSizeButtons.forEach((btn) => {
+        const isActive = btn.dataset.headlineSize === settings.headlineFontSize;
         btn.classList.toggle('active', isActive);
         btn.setAttribute('aria-pressed', String(isActive));
       });
+
+      const bodyLabel =
+        settings.bodyFontSize.charAt(0).toUpperCase() + settings.bodyFontSize.slice(1);
+      bodySizeValueEl.textContent = bodyLabel;
+      bodySizeButtons.forEach((btn) => {
+        const isActive = btn.dataset.bodySize === settings.bodyFontSize;
+        btn.classList.toggle('active', isActive);
+        btn.setAttribute('aria-pressed', String(isActive));
+      });
+
+      showSummariesToggle.checked = Boolean(settings.showSummaries);
+      showImagesToggle.checked = Boolean(settings.showImages);
 
       refreshInput.value = String(settings.refreshMinutes);
     }
@@ -1002,15 +1146,38 @@
       scheduleSync(150);
     });
 
-    fontSizeButtons.forEach((btn) => {
+    headlineSizeButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
-        const size = btn.dataset.fontSize;
+        const size = btn.dataset.headlineSize;
         if (!['small', 'medium', 'large'].includes(size)) return;
-        settings.fontSize = size;
+        settings.headlineFontSize = size;
         saveSettings();
         renderControls();
         scheduleSync(0);
       });
+    });
+
+    bodySizeButtons.forEach((btn) => {
+      btn.addEventListener('click', () => {
+        const size = btn.dataset.bodySize;
+        if (!['small', 'medium', 'large'].includes(size)) return;
+        settings.bodyFontSize = size;
+        saveSettings();
+        renderControls();
+        scheduleSync(0);
+      });
+    });
+
+    showSummariesToggle.addEventListener('change', () => {
+      settings.showSummaries = showSummariesToggle.checked;
+      saveSettings();
+      scheduleSync(0);
+    });
+
+    showImagesToggle.addEventListener('change', () => {
+      settings.showImages = showImagesToggle.checked;
+      saveSettings();
+      scheduleSync(0);
     });
 
     refreshInput.addEventListener('change', () => {
@@ -1033,8 +1200,11 @@
         type: 'CONFIG_UPDATE',
         feeds: feeds.filter((f) => f.active).map((f) => f.url),
         speed: settings.speed,
-        fontSize: settings.fontSize,
-        refreshMinutes: settings.refreshMinutes
+        headlineFontSize: settings.headlineFontSize,
+        bodyFontSize: settings.bodyFontSize,
+        refreshMinutes: settings.refreshMinutes,
+        showSummaries: settings.showSummaries,
+        showImages: settings.showImages
       };
     }
 

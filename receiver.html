@@ -17,39 +17,52 @@
       --safe-x: clamp(28px, 5vw, 84px);
       --card-gap: 20px;
 
-      /* Dynamic typography scale (updated via body font-* class) */
+      /* Dynamic typography scale (independent headline and body controls) */
       --headline-size: 1.85rem;
       --summary-size: 1.18rem;
       --meta-size: 0.92rem;
       --card-pad-y: 22px;
       --card-pad-x: 28px;
+      --thumb-width: 240px;
     }
 
-    body.font-small {
+    body.headline-small {
       --headline-size: 1.45rem;
-      --summary-size: 1rem;
-      --meta-size: 0.84rem;
       --card-pad-y: 18px;
       --card-pad-x: 24px;
       --card-gap: 16px;
+      --thumb-width: 200px;
     }
 
-    body.font-medium {
+    body.headline-medium {
       --headline-size: 1.85rem;
-      --summary-size: 1.18rem;
-      --meta-size: 0.92rem;
       --card-pad-y: 22px;
       --card-pad-x: 28px;
       --card-gap: 20px;
+      --thumb-width: 240px;
     }
 
-    body.font-large {
+    body.headline-large {
       --headline-size: 2.3rem;
-      --summary-size: 1.42rem;
-      --meta-size: 1.05rem;
       --card-pad-y: 28px;
       --card-pad-x: 34px;
       --card-gap: 24px;
+      --thumb-width: 280px;
+    }
+
+    body.body-small {
+      --summary-size: 0.98rem;
+      --meta-size: 0.82rem;
+    }
+
+    body.body-medium {
+      --summary-size: 1.18rem;
+      --meta-size: 0.92rem;
+    }
+
+    body.body-large {
+      --summary-size: 1.44rem;
+      --meta-size: 1.04rem;
     }
 
     *, *::before, *::after {
@@ -207,11 +220,40 @@
 
     /* News item card */
     .news-card {
+      display: flex;
+      align-items: center;
+      gap: 26px;
       background: var(--surface);
       border: 1px solid var(--surface-border);
       border-radius: 16px;
       padding: var(--card-pad-y) var(--card-pad-x);
       box-shadow: 0 8px 28px rgba(0, 0, 0, 0.28);
+    }
+
+    .card-content {
+      flex: 1;
+      min-width: 0;
+    }
+
+    .card-thumb {
+      flex: 0 0 var(--thumb-width);
+      width: var(--thumb-width);
+      aspect-ratio: 16 / 10;
+      border-radius: 12px;
+      overflow: hidden;
+      background: rgba(15, 23, 42, 0.75);
+      border: 1px solid rgba(148, 163, 184, 0.14);
+    }
+
+    .card-thumb img {
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      display: block;
+    }
+
+    .card-thumb.broken {
+      display: none !important;
     }
 
     .card-meta {
@@ -261,6 +303,10 @@
       overflow: hidden;
     }
 
+    .headline:last-child {
+      margin-bottom: 0;
+    }
+
     .summary {
       margin: 0;
       font-size: var(--summary-size);
@@ -270,6 +316,19 @@
       -webkit-line-clamp: 3;
       -webkit-box-orient: vertical;
       overflow: hidden;
+    }
+
+    /* Live visibility toggles driven by CONFIG_UPDATE */
+    body.hide-summaries .summary {
+      display: none;
+    }
+
+    body.hide-summaries .headline {
+      margin-bottom: 0;
+    }
+
+    body.hide-images .card-thumb {
+      display: none;
     }
 
     /* Waiting / loading / error overlay */
@@ -320,7 +379,7 @@
     }
   </style>
 </head>
-<body class="font-medium">
+<body class="headline-medium body-medium">
   <!-- Fixed top status bar -->
   <header class="top-bar">
     <div class="bar-left">
@@ -389,7 +448,10 @@
     const state = {
       feeds: [],
       speed: 42, // pixels per second
-      fontSize: 'medium',
+      headlineFontSize: 'medium',
+      bodyFontSize: 'medium',
+      showSummaries: true,
+      showImages: true,
       refreshMinutes: 10,
       items: [],
       pendingItems: null,
@@ -430,6 +492,61 @@
         el.remove();
       });
       return (doc.body.textContent || '').replace(/\s+/g, ' ').trim();
+    }
+
+    function normalizeImageUrl(raw) {
+      if (!raw || typeof raw !== 'string') return '';
+      const trimmed = raw.trim();
+      if (!trimmed) return '';
+      try {
+        const parsed = new URL(trimmed);
+        if (parsed.protocol !== 'http:' && parsed.protocol !== 'https:') {
+          return '';
+        }
+        return parsed.href;
+      } catch {
+        return '';
+      }
+    }
+
+    function isLikelyImageEnclosure(enclosure) {
+      if (!enclosure || typeof enclosure.link !== 'string') return false;
+      const mime = typeof enclosure.type === 'string' ? enclosure.type.toLowerCase() : '';
+      if (mime) {
+        return mime.startsWith('image/');
+      }
+      // When MIME type is missing, exclude obvious audio/video podcast enclosures.
+      return !/\.(mp3|m4a|wav|ogg|aac|flac|mp4|webm|mov)(\?.*)?$/i.test(enclosure.link);
+    }
+
+    function extractFirstImgSrcFromHtml(rawHtml) {
+      if (!rawHtml || typeof rawHtml !== 'string') return '';
+      const parser = new DOMParser();
+      const doc = parser.parseFromString(rawHtml, 'text/html');
+      const images = doc.querySelectorAll('img');
+      for (const img of images) {
+        const w = img.getAttribute('width');
+        const h = img.getAttribute('height');
+        if (w === '1' || h === '1') continue;
+        const candidate = normalizeImageUrl(img.getAttribute('src'));
+        if (candidate) return candidate;
+      }
+      return '';
+    }
+
+    function extractBestImageUrl(item) {
+      const fromThumb = normalizeImageUrl(item.thumbnail);
+      if (fromThumb) return fromThumb;
+
+      if (isLikelyImageEnclosure(item.enclosure)) {
+        const fromEnclosure = normalizeImageUrl(item.enclosure.link);
+        if (fromEnclosure) return fromEnclosure;
+      }
+
+      const fromDescription = extractFirstImgSrcFromHtml(item.description);
+      if (fromDescription) return fromDescription;
+
+      return extractFirstImgSrcFromHtml(item.content);
     }
 
     function parsePubDate(raw) {
@@ -475,7 +592,9 @@
     }
 
     function buildItemsSignature(items) {
-      return items.map((item) => `${item.dedupeKey}|${item.title}|${item.summary}`).join(';;');
+      return items
+        .map((item) => `${item.dedupeKey}|${item.title}|${item.summary}|${item.imageUrl}`)
+        .join(';;');
     }
 
     function updateStatusBar() {
@@ -551,6 +670,7 @@
         return data.items.map((item) => {
           const title = sanitizeToPlainText(item.title) || 'Untitled';
           const rawLink = typeof item.link === 'string' ? item.link.trim() : '';
+          const imageUrl = extractBestImageUrl(item);
           const rawSummary = item.description || item.content || '';
           const summary = sanitizeToPlainText(rawSummary);
           const pubDateMs = parsePubDate(item.pubDate);
@@ -562,6 +682,7 @@
             source: sourceName,
             title,
             summary,
+            imageUrl,
             pubDateMs,
             dedupeKey,
             titleKey: title.toLowerCase().replace(/\s+/g, ' ')
@@ -688,6 +809,9 @@
       const card = document.createElement('article');
       card.className = 'news-card';
 
+      const content = document.createElement('div');
+      content.className = 'card-content';
+
       const meta = document.createElement('div');
       meta.className = 'card-meta';
 
@@ -713,14 +837,33 @@
       headline.className = 'headline';
       headline.textContent = item.title;
 
-      card.appendChild(meta);
-      card.appendChild(headline);
+      content.appendChild(meta);
+      content.appendChild(headline);
 
       if (item.summary) {
         const summary = document.createElement('p');
         summary.className = 'summary';
         summary.textContent = item.summary;
-        card.appendChild(summary);
+        content.appendChild(summary);
+      }
+
+      card.appendChild(content);
+
+      if (item.imageUrl) {
+        const thumb = document.createElement('div');
+        thumb.className = 'card-thumb';
+
+        const img = document.createElement('img');
+        img.src = item.imageUrl;
+        img.alt = '';
+        img.decoding = 'async';
+        img.referrerPolicy = 'no-referrer';
+        img.addEventListener('error', () => {
+          thumb.classList.add('broken');
+        });
+
+        thumb.appendChild(img);
+        card.appendChild(thumb);
       }
 
       return card;
@@ -827,22 +970,56 @@
     // =========================================================================
     // Config Update Handler
     // =========================================================================
-    function applyFontSize(fontSize) {
-      const normalized = ['small', 'medium', 'large'].includes(fontSize) ? fontSize : 'medium';
-      state.fontSize = normalized;
-      document.body.classList.remove('font-small', 'font-medium', 'font-large');
-      document.body.classList.add(`font-${normalized}`);
-      // Recalculate loop height on next layout frame.
+    function syncLoopGeometryAfterLayoutChange() {
       requestAnimationFrame(() => {
-        if (state.items.length > 0) {
-          const prevHeight = state.loopHeight;
-          const nextHeight = primaryCopyEl.offsetHeight;
-          if (nextHeight > 0) {
-            state.offsetY = prevHeight > 0 ? (state.offsetY / prevHeight) * nextHeight : 0;
-            state.loopHeight = nextHeight;
+        if (state.items.length === 0) return;
+        const viewportHeight = viewportEl.clientHeight || window.innerHeight || 720;
+        const prevHeight = state.loopHeight;
+        const nextHeight = primaryCopyEl.offsetHeight;
+        if (nextHeight > 0 && nextHeight < viewportHeight * 1.05) {
+          fillLoopCopies(state.items);
+          if (prevHeight > 0 && state.loopHeight > 0) {
+            state.offsetY = (state.offsetY / prevHeight) * state.loopHeight;
           }
+          return;
+        }
+        if (nextHeight > 0) {
+          state.offsetY = prevHeight > 0 ? (state.offsetY / prevHeight) * nextHeight : 0;
+          state.loopHeight = nextHeight;
         }
       });
+    }
+
+    function applyTypography(headlineFontSize, bodyFontSize) {
+      const normalizedHeadline = ['small', 'medium', 'large'].includes(headlineFontSize)
+        ? headlineFontSize
+        : state.headlineFontSize;
+      const normalizedBody = ['small', 'medium', 'large'].includes(bodyFontSize)
+        ? bodyFontSize
+        : state.bodyFontSize;
+
+      state.headlineFontSize = normalizedHeadline;
+      state.bodyFontSize = normalizedBody;
+
+      document.body.classList.remove('headline-small', 'headline-medium', 'headline-large');
+      document.body.classList.add(`headline-${normalizedHeadline}`);
+
+      document.body.classList.remove('body-small', 'body-medium', 'body-large');
+      document.body.classList.add(`body-${normalizedBody}`);
+
+      syncLoopGeometryAfterLayoutChange();
+    }
+
+    function applyVisibilityToggles(showSummaries, showImages) {
+      if (typeof showSummaries === 'boolean') {
+        state.showSummaries = showSummaries;
+        document.body.classList.toggle('hide-summaries', !showSummaries);
+      }
+      if (typeof showImages === 'boolean') {
+        state.showImages = showImages;
+        document.body.classList.toggle('hide-images', !showImages);
+      }
+      syncLoopGeometryAfterLayoutChange();
     }
 
     function handleConfigUpdate(payload) {
@@ -854,9 +1031,15 @@
         state.speed = Math.max(0, Math.min(250, payload.speed));
       }
 
-      if (payload.fontSize) {
-        applyFontSize(payload.fontSize);
-      }
+      const legacySize = ['small', 'medium', 'large'].includes(payload.fontSize)
+        ? payload.fontSize
+        : undefined;
+      applyTypography(
+        payload.headlineFontSize || legacySize,
+        payload.bodyFontSize || legacySize
+      );
+
+      applyVisibilityToggles(payload.showSummaries, payload.showImages);
 
       const nextRefresh = Number(payload.refreshMinutes);
       const refreshChanged =
@@ -898,11 +1081,22 @@
         ? customFeedsParam.split(',').map((u) => u.trim()).filter(Boolean)
         : DEMO_DEFAULT_FEEDS;
 
+      const legacySize = params.get('fontSize') || 'medium';
+      const parseBoolParam = (key, fallback) => {
+        const val = params.get(key);
+        if (val === '0' || val === 'false') return false;
+        if (val === '1' || val === 'true') return true;
+        return fallback;
+      };
+
       handleConfigUpdate({
         type: 'CONFIG_UPDATE',
         feeds,
         speed: Number(params.get('speed')) || 42,
-        fontSize: params.get('fontSize') || 'medium',
+        headlineFontSize: params.get('headlineFontSize') || legacySize,
+        bodyFontSize: params.get('bodyFontSize') || legacySize,
+        showSummaries: parseBoolParam('showSummaries', true),
+        showImages: parseBoolParam('showImages', true),
         refreshMinutes: Number(params.get('refreshMinutes')) || 10
       });
     }

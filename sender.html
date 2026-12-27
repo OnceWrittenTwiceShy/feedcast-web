@@ -430,6 +430,10 @@
       border-radius: var(--radius-sm);
     }
 
+    .segmented-4 {
+      grid-template-columns: repeat(4, 1fr);
+    }
+
     .segmented button {
       padding: 7px 6px;
       font-size: 0.8rem;
@@ -680,10 +684,11 @@
             <span>Body Text Size</span>
             <span id="bodySizeValue" class="control-value">Medium</span>
           </label>
-          <div class="segmented" role="group" aria-label="Body text font size">
+          <div class="segmented segmented-4" role="group" aria-label="Body text font size">
             <button type="button" data-body-size="small">Small</button>
             <button type="button" data-body-size="medium" class="active">Medium</button>
             <button type="button" data-body-size="large">Large</button>
+            <button type="button" data-body-size="xlarge" aria-label="Extra Large">XL</button>
           </div>
         </div>
       </div>
@@ -854,7 +859,7 @@
             headlineFontSize: ['small', 'medium', 'large'].includes(parsed.headlineFontSize)
               ? parsed.headlineFontSize
               : (legacySize || DEFAULT_SETTINGS.headlineFontSize),
-            bodyFontSize: ['small', 'medium', 'large'].includes(parsed.bodyFontSize)
+            bodyFontSize: ['small', 'medium', 'large', 'xlarge'].includes(parsed.bodyFontSize)
               ? parsed.bodyFontSize
               : (legacySize || DEFAULT_SETTINGS.bodyFontSize),
             refreshMinutes: clamp(Number(parsed.refreshMinutes) || DEFAULT_SETTINGS.refreshMinutes, 1, 120),
@@ -962,9 +967,13 @@
         btn.setAttribute('aria-pressed', String(isActive));
       });
 
-      const bodyLabel =
-        settings.bodyFontSize.charAt(0).toUpperCase() + settings.bodyFontSize.slice(1);
-      bodySizeValueEl.textContent = bodyLabel;
+      const bodyLabels = {
+        small: 'Small',
+        medium: 'Medium',
+        large: 'Large',
+        xlarge: 'Extra Large'
+      };
+      bodySizeValueEl.textContent = bodyLabels[settings.bodyFontSize] || 'Medium';
       bodySizeButtons.forEach((btn) => {
         const isActive = btn.dataset.bodySize === settings.bodyFontSize;
         btn.classList.toggle('active', isActive);
@@ -1160,7 +1169,7 @@
     bodySizeButtons.forEach((btn) => {
       btn.addEventListener('click', () => {
         const size = btn.dataset.bodySize;
-        if (!['small', 'medium', 'large'].includes(size)) return;
+        if (!['small', 'medium', 'large', 'xlarge'].includes(size)) return;
         settings.bodyFontSize = size;
         saveSettings();
         renderControls();

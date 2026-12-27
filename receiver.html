@@ -65,6 +65,12 @@
       --meta-size: 1.04rem;
     }
 
+    body.body-xlarge {
+      /* Matches body.headline-medium size (1.85rem) for effortless 10-foot reading */
+      --summary-size: 1.85rem;
+      --meta-size: 1.12rem;
+    }
+
     *, *::before, *::after {
       box-sizing: border-box;
     }
@@ -994,7 +1000,7 @@
       const normalizedHeadline = ['small', 'medium', 'large'].includes(headlineFontSize)
         ? headlineFontSize
         : state.headlineFontSize;
-      const normalizedBody = ['small', 'medium', 'large'].includes(bodyFontSize)
+      const normalizedBody = ['small', 'medium', 'large', 'xlarge'].includes(bodyFontSize)
         ? bodyFontSize
         : state.bodyFontSize;
 
@@ -1004,7 +1010,7 @@
       document.body.classList.remove('headline-small', 'headline-medium', 'headline-large');
       document.body.classList.add(`headline-${normalizedHeadline}`);
 
-      document.body.classList.remove('body-small', 'body-medium', 'body-large');
+      document.body.classList.remove('body-small', 'body-medium', 'body-large', 'body-xlarge');
       document.body.classList.add(`body-${normalizedBody}`);
 
       syncLoopGeometryAfterLayoutChange();

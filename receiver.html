@@ -462,6 +462,8 @@
       showSummaries: true,
       showImages: true,
       refreshMinutes: 10,
+      maxAgeHours: null,
+      allItems: [],
       items: [],
       pendingItems: null,
       itemsSignature: '',
@@ -586,6 +588,29 @@
       return new Date(timestampMs).toLocaleDateString([], { month: 'short', day: 'numeric' });
     }
 
+    function normalizeMaxAgeHours(value) {
+      if (value === null || value === undefined || value === '' || value === false) return null;
+      const num = Number(value);
+      if (!Number.isFinite(num) || num <= 0) return null;
+      return Math.min(8760, Math.round(num));
+    }
+
+    function formatAgeLimit(hours) {
+      if (!hours) return '';
+      const days = Math.floor(hours / 24);
+      const rem = hours % 24;
+      if (days > 0 && rem > 0) return `${days}d ${rem}h`;
+      if (days > 0) return `${days}d`;
+      return `${rem}h`;
+    }
+
+    function filterItemsByAge(items) {
+      if (!state.maxAgeHours) return items;
+      const cutoffMs = Date.now() - state.maxAgeHours * 60 * 60 * 1000;
+      // Keep undated items (pubDateMs === 0) and items within the cutoff (including minor future skew).
+      return items.filter((item) => !item.pubDateMs || item.pubDateMs >= cutoffMs);
+    }
+
     function hostnameLabel(url) {
       try {
         return new URL(url).hostname.replace(/^www\./i, '');
@@ -620,7 +645,15 @@
         return;
       }
       const srcLabel = `${state.activeSourcesCount} active source${state.activeSourcesCount === 1 ? '' : 's'}`;
-      const storyLabel = state.items.length > 0 ? ` · ${state.items.length} stories` : '';
+      let storyLabel = '';
+      if (state.maxAgeHours && state.allItems.length > 0) {
+        const limitLabel = formatAgeLimit(state.maxAgeHours);
+        storyLabel = state.items.length < state.allItems.length
+          ? ` · ${state.items.length} of ${state.allItems.length} stories (last ${limitLabel})`
+          : ` · ${state.items.length} stor${state.items.length === 1 ? 'y' : 'ies'} (last ${limitLabel})`;
+      } else if (state.items.length > 0) {
+        storyLabel = ` · ${state.items.length} stor${state.items.length === 1 ? 'y' : 'ies'}`;
+      }
       let failLabel = '';
       if (state.failedSourcesCount > 0) {
         if (state.failedSources.length === 1) {
@@ -665,6 +698,10 @@
         const ms = Number(el.dataset.pubMs);
         el.textContent = formatRelativeTime(ms);
       });
+
+      if (state.maxAgeHours && state.allItems.length > 0) {
+        applyAgeFilter({ immediateSwap: false });
+      }
     }
 
     updateClockAndTimestamps();
@@ -879,10 +916,48 @@
       return parseFeedXml(rawXml, feedUrl);
     }
 
+    function applyAgeFilter({ immediateSwap = false } = {}) {
+      const filtered = filterItemsByAge(state.allItems);
+
+      if (filtered.length === 0) {
+        state.items = [];
+        state.pendingItems = null;
+        state.itemsSignature = '';
+        clearRenderedFeeds();
+        if (state.maxAgeHours && state.allItems.length > 0) {
+          const total = state.allItems.length;
+          showOverlay(
+            'No Recent Articles',
+            `None of the ${total} article${total === 1 ? '' : 's'} were published within the last ${formatAgeLimit(state.maxAgeHours)}.`
+          );
+        }
+        updateStatusBar();
+        return;
+      }
+
+      const newSig = buildItemsSignature(filtered);
+      if (newSig === state.itemsSignature) {
+        updateStatusBar();
+        return;
+      }
+
+      state.itemsSignature = newSig;
+
+      if (immediateSwap || state.items.length === 0) {
+        applyItems(filtered, { resetScroll: state.items.length === 0 || immediateSwap });
+      } else {
+        // Queue background refresh to swap seamlessly when the scroll loop hits the seam.
+        state.pendingItems = filtered;
+      }
+
+      updateStatusBar();
+    }
+
     async function refreshFeeds({ immediateSwap = false } = {}) {
       const targetFeeds = [...state.feeds];
       if (targetFeeds.length === 0) {
         state.pendingRefresh = null;
+        state.allItems = [];
         state.items = [];
         state.pendingItems = null;
         state.itemsSignature = '';
@@ -972,22 +1047,8 @@
           return;
         }
 
-        const newSig = buildItemsSignature(merged);
-        if (newSig === state.itemsSignature) {
-          updateStatusBar();
-          return;
-        }
-
-        state.itemsSignature = newSig;
-
-        if (immediateSwap || state.items.length === 0) {
-          applyItems(merged, { resetScroll: state.items.length === 0 || immediateSwap });
-        } else {
-          // Queue background refresh to swap seamlessly when the scroll loop hits the seam.
-          state.pendingItems = merged;
-        }
-
-        updateStatusBar();
+        state.allItems = merged;
+        applyAgeFilter({ immediateSwap });
       } finally {
         state.isFetching = false;
         if (state.pendingRefresh) {
@@ -1259,6 +1320,13 @@
         state.refreshMinutes = Math.min(180, nextRefresh);
       }
 
+      const nextMaxAge =
+        'maxAgeHours' in payload
+          ? normalizeMaxAgeHours(payload.maxAgeHours)
+          : state.maxAgeHours;
+      const maxAgeChanged = nextMaxAge !== state.maxAgeHours;
+      state.maxAgeHours = nextMaxAge;
+
       const incomingFeeds = Array.isArray(payload.feeds)
         ? payload.feeds.filter((u) => typeof u === 'string' && u.trim().length > 0)
         : [];
@@ -1273,8 +1341,13 @@
         state.itemsSignature = '';
         rescheduleRefreshTimer();
         refreshFeeds({ immediateSwap: true });
-      } else if (refreshChanged) {
-        rescheduleRefreshTimer();
+      } else {
+        if (refreshChanged) {
+          rescheduleRefreshTimer();
+        }
+        if (maxAgeChanged && state.allItems.length > 0) {
+          applyAgeFilter({ immediateSwap: true });
+        }
       }
 
       updateStatusBar();
@@ -1306,7 +1379,8 @@
         bodyFontSize: params.get('bodyFontSize') || legacySize,
         showSummaries: parseBoolParam('showSummaries', true),
         showImages: parseBoolParam('showImages', true),
-        refreshMinutes: Number(params.get('refreshMinutes')) || 10
+        refreshMinutes: Number(params.get('refreshMinutes')) || 10,
+        maxAgeHours: normalizeMaxAgeHours(params.get('maxAgeHours'))
       });
     }
 

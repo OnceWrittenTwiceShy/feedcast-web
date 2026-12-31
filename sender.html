@@ -759,6 +759,72 @@
       box-shadow: 0 0 0 3px rgba(56, 189, 248, 0.25);
     }
 
+    .age-limit-card {
+      padding: 12px 14px;
+      margin-bottom: 18px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+    }
+
+    .age-limit-header {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 12px;
+      flex-wrap: wrap;
+    }
+
+    .age-limit-title {
+      display: flex;
+      align-items: baseline;
+      gap: 10px;
+      flex-wrap: wrap;
+    }
+
+    .age-limit-toggle {
+      display: inline-flex;
+      align-items: center;
+      gap: 10px;
+      font-size: 0.82rem;
+      font-weight: 500;
+      color: var(--text-muted);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .age-limit-inputs {
+      display: flex;
+      align-items: center;
+      gap: 14px;
+      flex-wrap: wrap;
+      margin-top: 12px;
+      transition: opacity 0.15s ease;
+    }
+
+    .age-limit-inputs.disabled {
+      opacity: 0.45;
+    }
+
+    .age-field {
+      display: inline-flex;
+      align-items: center;
+      gap: 8px;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+    }
+
+    .age-field input[type="number"] {
+      width: 82px;
+      padding: 7px 10px;
+    }
+
+    .age-limit-hint {
+      margin-left: auto;
+      font-size: 0.76rem;
+      color: var(--text-muted);
+    }
+
     .sync-row {
       display: flex;
       align-items: center;
@@ -940,6 +1006,33 @@
         </label>
       </div>
 
+      <div class="age-limit-card">
+        <div class="age-limit-header">
+          <div class="age-limit-title">
+            <span class="toggle-label">Max Article Age</span>
+            <span id="maxAgeValue" class="control-value">Unlimited</span>
+          </div>
+          <label class="age-limit-toggle" for="maxAgeUnlimitedToggle">
+            <span>Unlimited</span>
+            <span class="switch">
+              <input id="maxAgeUnlimitedToggle" type="checkbox" role="switch" checked />
+              <span class="switch-track" aria-hidden="true"></span>
+            </span>
+          </label>
+        </div>
+        <div id="maxAgeInputsRow" class="age-limit-inputs disabled">
+          <label class="age-field" for="maxAgeDaysInput">
+            <input id="maxAgeDaysInput" type="number" min="0" max="365" step="1" value="1" disabled />
+            <span>days</span>
+          </label>
+          <label class="age-field" for="maxAgeHoursInput">
+            <input id="maxAgeHoursInput" type="number" min="0" max="23" step="1" value="0" disabled />
+            <span>hours</span>
+          </label>
+          <span class="age-limit-hint">Undated items are always kept</span>
+        </div>
+      </div>
+
       <div class="sync-row">
         <span id="syncFeedback" class="sync-meta">Changes save automatically to this browser.</span>
         <button id="syncBtn" type="button" class="btn btn-primary">Sync / Update TV</button>
@@ -1027,7 +1120,8 @@
       bodyFontSize: 'medium',
       refreshMinutes: 10,
       showSummaries: true,
-      showImages: true
+      showImages: true,
+      maxAgeHours: null
     };
 
     // =========================================================================
@@ -1039,6 +1133,7 @@
     let activeTopInline = null; // null | 'feed' | 'category'
     let activeCategoryInline = null; // category name string | null
     let settings = { ...DEFAULT_SETTINGS };
+    let lastLimitHours = 24;
     let castSession = null;
     let castReady = false;
     let syncDebounceTimer = null;
@@ -1056,6 +1151,11 @@
     const showSummariesToggle = document.getElementById('showSummariesToggle');
     const showImagesToggle = document.getElementById('showImagesToggle');
     const refreshInput = document.getElementById('refreshInput');
+    const maxAgeValueEl = document.getElementById('maxAgeValue');
+    const maxAgeUnlimitedToggle = document.getElementById('maxAgeUnlimitedToggle');
+    const maxAgeInputsRow = document.getElementById('maxAgeInputsRow');
+    const maxAgeDaysInput = document.getElementById('maxAgeDaysInput');
+    const maxAgeHoursInput = document.getElementById('maxAgeHoursInput');
     const syncBtn = document.getElementById('syncBtn');
     const syncFeedbackEl = document.getElementById('syncFeedback');
     const topAddFeedBtn = document.getElementById('topAddFeedBtn');
@@ -1130,6 +1230,18 @@
           const legacySize = ['small', 'medium', 'large'].includes(parsed.fontSize)
             ? parsed.fontSize
             : null;
+          const rawMaxAge = Number(parsed.maxAgeHours);
+          const maxAgeHours =
+            parsed.maxAgeHours !== null &&
+            parsed.maxAgeHours !== undefined &&
+            parsed.maxAgeHours !== '' &&
+            Number.isFinite(rawMaxAge) &&
+            rawMaxAge > 0
+              ? clamp(Math.round(rawMaxAge), 1, 8760)
+              : null;
+          if (maxAgeHours !== null) {
+            lastLimitHours = maxAgeHours;
+          }
           settings = {
             speed: clamp(Number(parsed.speed) || DEFAULT_SETTINGS.speed, 10, 150),
             headlineFontSize: ['small', 'medium', 'large'].includes(parsed.headlineFontSize)
@@ -1144,7 +1256,8 @@
               : DEFAULT_SETTINGS.showSummaries,
             showImages: typeof parsed.showImages === 'boolean'
               ? parsed.showImages
-              : DEFAULT_SETTINGS.showImages
+              : DEFAULT_SETTINGS.showImages,
+            maxAgeHours
           };
         }
       } catch (err) {
@@ -1534,6 +1647,26 @@
       showImagesToggle.checked = Boolean(settings.showImages);
 
       refreshInput.value = String(settings.refreshMinutes);
+
+      const isUnlimited = settings.maxAgeHours === null;
+      const displayHours = isUnlimited ? lastLimitHours : settings.maxAgeHours;
+      const days = Math.floor(displayHours / 24);
+      const hours = displayHours % 24;
+      maxAgeUnlimitedToggle.checked = isUnlimited;
+      maxAgeInputsRow.classList.toggle('disabled', isUnlimited);
+      maxAgeDaysInput.disabled = isUnlimited;
+      maxAgeHoursInput.disabled = isUnlimited;
+      maxAgeDaysInput.value = String(days);
+      maxAgeHoursInput.value = String(hours);
+      if (isUnlimited) {
+        maxAgeValueEl.textContent = 'Unlimited';
+      } else if (days > 0 && hours > 0) {
+        maxAgeValueEl.textContent = `Last ${days}d ${hours}h`;
+      } else if (days > 0) {
+        maxAgeValueEl.textContent = `Last ${days}d`;
+      } else {
+        maxAgeValueEl.textContent = `Last ${hours}h`;
+      }
     }
 
     function createFeedItemElement(feed) {
@@ -1947,6 +2080,36 @@
       scheduleSync(0);
     });
 
+    function commitMaxAgeInputs() {
+      const days = Math.max(0, Math.round(Number(maxAgeDaysInput.value) || 0));
+      const hours = Math.max(0, Math.round(Number(maxAgeHoursInput.value) || 0));
+      const total = clamp(days * 24 + hours, 0, 8760);
+      if (total === 0) {
+        settings.maxAgeHours = null;
+      } else {
+        settings.maxAgeHours = total;
+        lastLimitHours = total;
+      }
+      saveSettings();
+      renderControls();
+      scheduleSync(0);
+    }
+
+    maxAgeUnlimitedToggle.addEventListener('change', () => {
+      if (maxAgeUnlimitedToggle.checked) {
+        settings.maxAgeHours = null;
+      } else {
+        settings.maxAgeHours = clamp(Math.round(lastLimitHours) || 24, 1, 8760);
+        lastLimitHours = settings.maxAgeHours;
+      }
+      saveSettings();
+      renderControls();
+      scheduleSync(0);
+    });
+
+    maxAgeDaysInput.addEventListener('change', commitMaxAgeInputs);
+    maxAgeHoursInput.addEventListener('change', commitMaxAgeInputs);
+
     syncBtn.addEventListener('click', () => {
       sendConfigUpdate(true);
     });
@@ -1963,7 +2126,8 @@
         bodyFontSize: settings.bodyFontSize,
         refreshMinutes: settings.refreshMinutes,
         showSummaries: settings.showSummaries,
-        showImages: settings.showImages
+        showImages: settings.showImages,
+        maxAgeHours: settings.maxAgeHours
       };
     }
 

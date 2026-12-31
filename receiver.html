@@ -256,6 +256,16 @@
       height: 100%;
       object-fit: cover;
       display: block;
+      opacity: 0;
+      transition: opacity 0.18s ease;
+    }
+
+    .card-thumb img.loaded {
+      opacity: 1;
+    }
+
+    .card-thumb img:not([src]) {
+      display: none;
     }
 
     .card-thumb.broken {
@@ -433,6 +443,13 @@
     // Direct fetch is always attempted first; feeds without CORS headers fall back here.
     const CORS_PROXY_URL = 'https://feedcast-rss-proxy.oncester.workers.dev/?url=';
     const FETCH_TIMEOUT_MS = 12000;
+    const MAX_THUMB_WIDTH = 560; // 2x DPR for largest 280px card thumbnail slot
+    const MAX_THUMB_HEIGHT = 420;
+    const MAX_THUMB_BYTES = 15 * 1024 * 1024;
+    const MAX_DECODE_PIXELS = 60_000_000; // Safety cap before attempting decode
+    const MAX_DIRECT_IMAGE_PIXELS = 4_000_000; // Fallback cap when downscaling unavailable (~16 MB RGBA)
+    const MAX_THUMB_CACHE_ENTRIES = 64;
+    const SMALL_IMAGE_PASSTHROUGH_BYTES = 350 * 1024;
 
     const DEMO_DEFAULT_FEEDS = [
       'https://www.cbc.ca/webfeed/rss/rss-topstories',
@@ -767,12 +784,21 @@
       return isLikelyImageEnclosure({ link: url, type: el.getAttribute('type') || '' });
     }
 
+    function parsePositiveInt(raw) {
+      const n = Number(raw);
+      return Number.isFinite(n) && n > 0 ? Math.round(n) : 0;
+    }
+
     function extractImageFromXmlNode(node, rawDescription, rawContent) {
       const thumbs = node.getElementsByTagNameNS('*', 'thumbnail');
       for (const thumb of thumbs) {
         const candidate = normalizeImageUrl(thumb.getAttribute('url'));
         if (candidate && thumb.getAttribute('width') !== '1' && thumb.getAttribute('height') !== '1') {
-          return candidate;
+          return {
+            url: candidate,
+            width: parsePositiveInt(thumb.getAttribute('width')),
+            height: parsePositiveInt(thumb.getAttribute('height'))
+          };
         }
       }
 
@@ -780,7 +806,13 @@
       for (const media of mediaContents) {
         if (isImageMediaNode(media)) {
           const candidate = normalizeImageUrl(media.getAttribute('url'));
-          if (candidate) return candidate;
+          if (candidate) {
+            return {
+              url: candidate,
+              width: parsePositiveInt(media.getAttribute('width')),
+              height: parsePositiveInt(media.getAttribute('height'))
+            };
+          }
         }
       }
 
@@ -788,7 +820,13 @@
       for (const enc of enclosures) {
         if (isImageMediaNode(enc)) {
           const candidate = normalizeImageUrl(enc.getAttribute('url'));
-          if (candidate) return candidate;
+          if (candidate) {
+            return {
+              url: candidate,
+              width: parsePositiveInt(enc.getAttribute('width')),
+              height: parsePositiveInt(enc.getAttribute('height'))
+            };
+          }
         }
       }
 
@@ -796,11 +834,18 @@
       for (const linkEl of atomLinks) {
         if ((linkEl.getAttribute('rel') || '').toLowerCase() === 'enclosure' && isImageMediaNode(linkEl)) {
           const candidate = normalizeImageUrl(linkEl.getAttribute('href'));
-          if (candidate) return candidate;
+          if (candidate) {
+            return {
+              url: candidate,
+              width: parsePositiveInt(linkEl.getAttribute('width')),
+              height: parsePositiveInt(linkEl.getAttribute('height'))
+            };
+          }
         }
       }
 
-      return extractFirstImgSrcFromHtml(rawDescription) || extractFirstImgSrcFromHtml(rawContent);
+      const htmlImg = extractFirstImgSrcFromHtml(rawDescription) || extractFirstImgSrcFromHtml(rawContent);
+      return { url: htmlImg, width: 0, height: 0 };
     }
 
     function parseFeedXml(rawXml, feedUrl) {
@@ -852,7 +897,7 @@
           : firstChildText(node, ['encoded', 'content']);
         const rawSummary = rawDescription || rawContent || '';
         const summary = sanitizeToPlainText(rawSummary);
-        const imageUrl = extractImageFromXmlNode(node, rawDescription, rawContent);
+        const imageInfo = extractImageFromXmlNode(node, rawDescription, rawContent);
         const rawDate = isAtom
           ? firstChildText(node, ['published', 'updated'])
           : firstChildText(node, ['pubDate', 'date', 'updated']);
@@ -865,7 +910,9 @@
           source: sourceName,
           title,
           summary,
-          imageUrl,
+          imageUrl: imageInfo.url,
+          imageWidth: imageInfo.width,
+          imageHeight: imageInfo.height,
           pubDateMs,
           dedupeKey,
           titleKey: title.toLowerCase().replace(/\s+/g, ' ')
@@ -1048,6 +1095,8 @@
         }
 
         state.allItems = merged;
+        const activeImageUrls = new Set(merged.map((i) => i.imageUrl).filter(Boolean));
+        evictThumbCache(activeImageUrls);
         applyAgeFilter({ immediateSwap });
       } finally {
         state.isFetching = false;
@@ -1071,6 +1120,493 @@
         refreshFeeds({ immediateSwap: false });
       }, intervalMs);
     }
+
+    // =========================================================================
+    // Memory-Safe Thumbnail Pipeline (Lazy Load/Unload + Serial Downscaling)
+    // =========================================================================
+    const thumbCache = new Map(); // url -> { blobUrl, refCount, failed, revokedPending, loading, waiters }
+    const thumbQueue = [];
+    let isProcessingThumb = false;
+    let resizeCanvas = null;
+
+    function getImageProxyUrl(rawImageUrl) {
+      if (!CORS_PROXY_URL) return '';
+      try {
+        const proxyUrl = new URL(CORS_PROXY_URL);
+        proxyUrl.pathname = '/img';
+        proxyUrl.search = '';
+        proxyUrl.searchParams.set('url', rawImageUrl);
+        return proxyUrl.href;
+      } catch {
+        return '';
+      }
+    }
+
+    // Parse image pixel dimensions directly from header bytes without decoding the bitmap.
+    function readImageDimensions(bytes) {
+      if (!bytes || bytes.length < 16) return null;
+      const view = new DataView(bytes.buffer, bytes.byteOffset, bytes.byteLength);
+
+      // PNG: 8-byte signature + IHDR chunk
+      if (
+        bytes[0] === 0x89 && bytes[1] === 0x50 &&
+        bytes[2] === 0x4e && bytes[3] === 0x47 &&
+        bytes.length >= 24
+      ) {
+        return { width: view.getUint32(16, false), height: view.getUint32(20, false) };
+      }
+
+      // GIF: "GIF87a" or "GIF89a"
+      if (bytes[0] === 0x47 && bytes[1] === 0x49 && bytes[2] === 0x46) {
+        return { width: view.getUint16(6, true), height: view.getUint16(8, true) };
+      }
+
+      // WebP: "RIFF....WEBP"
+      if (
+        bytes[0] === 0x52 && bytes[1] === 0x49 && bytes[2] === 0x46 && bytes[3] === 0x46 &&
+        bytes[8] === 0x57 && bytes[9] === 0x45 && bytes[10] === 0x42 && bytes[11] === 0x50 &&
+        bytes.length >= 30
+      ) {
+        const chunk = String.fromCharCode(bytes[12], bytes[13], bytes[14], bytes[15]);
+        if (chunk === 'VP8X') {
+          const width = 1 + (bytes[24] | (bytes[25] << 8) | (bytes[26] << 16));
+          const height = 1 + (bytes[27] | (bytes[28] << 8) | (bytes[29] << 16));
+          return { width, height };
+        }
+        if (chunk === 'VP8 ' && bytes[23] === 0x9d && bytes[24] === 0x01 && bytes[25] === 0x2a) {
+          return {
+            width: view.getUint16(26, true) & 0x3fff,
+            height: view.getUint16(28, true) & 0x3fff
+          };
+        }
+        if (chunk === 'VP8L' && bytes[20] === 0x2f) {
+          const b0 = bytes[21], b1 = bytes[22], b2 = bytes[23], b3 = bytes[24];
+          return {
+            width: 1 + (((b1 & 0x3f) << 8) | b0),
+            height: 1 + (((b3 & 0x0f) << 10) | (b2 << 2) | ((b1 & 0xc0) >> 6))
+          };
+        }
+      }
+
+      // JPEG: SOI (FF D8) -> scan for SOF markers
+      if (bytes[0] === 0xff && bytes[1] === 0xd8) {
+        let offset = 2;
+        while (offset + 9 < bytes.length) {
+          if (bytes[offset] !== 0xff) {
+            offset += 1;
+            continue;
+          }
+          while (offset < bytes.length && bytes[offset] === 0xff) {
+            offset += 1;
+          }
+          if (offset >= bytes.length) break;
+          const marker = bytes[offset];
+          offset += 1;
+          if (marker === 0xd8 || marker === 0xd9 || marker === 0x01 || (marker >= 0xd0 && marker <= 0xd7)) {
+            continue;
+          }
+          if (offset + 2 > bytes.length) break;
+          const segLen = view.getUint16(offset, false);
+          if (segLen < 2) break;
+          const isSof =
+            (marker >= 0xc0 && marker <= 0xc3) ||
+            (marker >= 0xc5 && marker <= 0xc7) ||
+            (marker >= 0xc9 && marker <= 0xcb) ||
+            (marker >= 0xcd && marker <= 0xcf);
+          if (isSof) {
+            if (offset + 7 > bytes.length) break;
+            return {
+              height: view.getUint16(offset + 3, false),
+              width: view.getUint16(offset + 5, false)
+            };
+          }
+          offset += segLen;
+        }
+      }
+
+      return null;
+    }
+
+    function computeTargetSize(srcW, srcH) {
+      if (!srcW || !srcH) return null;
+      const scale = Math.min(1, MAX_THUMB_WIDTH / srcW, MAX_THUMB_HEIGHT / srcH);
+      return {
+        width: Math.max(1, Math.round(srcW * scale)),
+        height: Math.max(1, Math.round(srcH * scale))
+      };
+    }
+
+    async function downscaleImageBlob(blob, hintW, hintH) {
+      if (!blob || blob.size === 0 || blob.size > MAX_THUMB_BYTES) {
+        throw new Error('Image empty or too large');
+      }
+      const mime = (blob.type || '').toLowerCase();
+      if (mime === 'image/svg+xml') {
+        if (blob.size > 512 * 1024) throw new Error('SVG too large');
+        return blob;
+      }
+
+      const headerSlice = blob.slice(0, 128 * 1024);
+      const headerBytes = new Uint8Array(await headerSlice.arrayBuffer());
+      const dims = readImageDimensions(headerBytes) ||
+        (hintW > 0 && hintH > 0 ? { width: hintW, height: hintH } : null);
+
+      if (dims && dims.width * dims.height > MAX_DECODE_PIXELS) {
+        throw new Error(`Image too large (${dims.width}x${dims.height})`);
+      }
+
+      // Small images (e.g., already <= 560x420 or animated GIFs under passthrough cap) don't need re-encoding.
+      if (
+        dims &&
+        dims.width <= MAX_THUMB_WIDTH &&
+        dims.height <= MAX_THUMB_HEIGHT &&
+        blob.size <= SMALL_IMAGE_PASSTHROUGH_BYTES
+      ) {
+        return blob;
+      }
+      if (mime === 'image/gif' && blob.size <= SMALL_IMAGE_PASSTHROUGH_BYTES) {
+        return blob;
+      }
+
+      const target = dims ? computeTargetSize(dims.width, dims.height) : null;
+      if (typeof createImageBitmap !== 'function') {
+        throw new Error('createImageBitmap unavailable');
+      }
+
+      let bitmap;
+      if (target) {
+        try {
+          bitmap = await createImageBitmap(blob, {
+            resizeWidth: target.width,
+            resizeHeight: target.height,
+            resizeQuality: 'medium'
+          });
+        } catch {
+          // Older WebViews may reject resize options; only decode unresized if safe.
+          if (dims && dims.width * dims.height > 16_000_000) {
+            throw new Error('Resize unsupported for large image');
+          }
+          bitmap = await createImageBitmap(blob);
+        }
+      } else {
+        try {
+          bitmap = await createImageBitmap(blob, {
+            resizeWidth: MAX_THUMB_WIDTH,
+            resizeQuality: 'medium'
+          });
+        } catch {
+          bitmap = await createImageBitmap(blob);
+        }
+      }
+
+      try {
+        const finalSize = computeTargetSize(bitmap.width, bitmap.height) || {
+          width: bitmap.width,
+          height: bitmap.height
+        };
+        if (!resizeCanvas) {
+          resizeCanvas = document.createElement('canvas');
+        }
+        resizeCanvas.width = finalSize.width;
+        resizeCanvas.height = finalSize.height;
+        const ctx = resizeCanvas.getContext('2d', { alpha: false });
+        // Match .card-thumb background so transparent PNGs composite cleanly into JPEG.
+        ctx.fillStyle = '#0f172a';
+        ctx.fillRect(0, 0, finalSize.width, finalSize.height);
+        ctx.drawImage(bitmap, 0, 0, finalSize.width, finalSize.height);
+
+        const outBlob = await new Promise((resolve) => {
+          resizeCanvas.toBlob((b) => resolve(b), 'image/jpeg', 0.82);
+        });
+        if (!outBlob) {
+          throw new Error('Canvas export failed');
+        }
+        return outBlob;
+      } finally {
+        bitmap.close();
+        if (resizeCanvas) {
+          resizeCanvas.width = 1;
+          resizeCanvas.height = 1;
+        }
+      }
+    }
+
+    function fetchImageBlobViaProxy(rawImageUrl) {
+      const proxyUrl = getImageProxyUrl(rawImageUrl);
+      if (!proxyUrl) {
+        return Promise.reject(new Error('Image proxy not configured'));
+      }
+      const controller = new AbortController();
+      const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
+      return fetch(proxyUrl, { signal: controller.signal })
+        .then(async (response) => {
+          if (!response.ok) {
+            throw new Error(`HTTP ${response.status}`);
+          }
+          const ct = (response.headers.get('Content-Type') || '').toLowerCase();
+          if (!ct.startsWith('image/')) {
+            throw new Error(`Non-image Content-Type: ${ct}`);
+          }
+          return await response.blob();
+        })
+        .finally(() => clearTimeout(timeoutId));
+    }
+
+    function getOrCreateCacheEntry(url) {
+      let entry = thumbCache.get(url);
+      if (!entry) {
+        entry = {
+          blobUrl: '',
+          refCount: 0,
+          failed: false,
+          revokedPending: false,
+          loading: false,
+          useDirectFallback: false,
+          waiters: new Set()
+        };
+        thumbCache.set(url, entry);
+      } else {
+        // Refresh LRU order.
+        thumbCache.delete(url);
+        thumbCache.set(url, entry);
+      }
+      return entry;
+    }
+
+    function maybeRevokeEntry(url, entry) {
+      if (entry.refCount <= 0 && !entry.loading && entry.revokedPending) {
+        if (entry.blobUrl) {
+          URL.revokeObjectURL(entry.blobUrl);
+          entry.blobUrl = '';
+        }
+        thumbCache.delete(url);
+      }
+    }
+
+    function evictThumbCache(keepUrlsSet = null) {
+      for (const [url, entry] of [...thumbCache.entries()]) {
+        if (keepUrlsSet && !keepUrlsSet.has(url)) {
+          entry.revokedPending = true;
+          if (entry.refCount <= 0 && !entry.loading) {
+            if (entry.blobUrl) {
+              URL.revokeObjectURL(entry.blobUrl);
+              entry.blobUrl = '';
+            }
+            thumbCache.delete(url);
+          }
+        }
+      }
+      if (thumbCache.size <= MAX_THUMB_CACHE_ENTRIES) return;
+      for (const [url, entry] of [...thumbCache.entries()]) {
+        if (thumbCache.size <= MAX_THUMB_CACHE_ENTRIES) break;
+        if (entry.refCount <= 0 && !entry.loading) {
+          if (entry.blobUrl) {
+            URL.revokeObjectURL(entry.blobUrl);
+            entry.blobUrl = '';
+          }
+          thumbCache.delete(url);
+        }
+      }
+    }
+
+    function assignThumbSrc(thumb, img, url, src, isBlob) {
+      if (thumb.dataset.active !== '1') return;
+      if (thumb.dataset.assignedSrc === src) return;
+      if (thumb.dataset.loadedUrl) {
+        const prev = thumbCache.get(thumb.dataset.loadedUrl);
+        if (prev && prev.refCount > 0) prev.refCount -= 1;
+      }
+      img.classList.remove('loaded');
+      thumb.dataset.loadedUrl = url;
+      thumb.dataset.loadedIsBlob = isBlob ? '1' : '0';
+      thumb.dataset.assignedSrc = src;
+      if (isBlob) {
+        const entry = thumbCache.get(url);
+        if (entry) entry.refCount += 1;
+      }
+      img.src = src;
+    }
+
+    function releaseThumbnail(thumb) {
+      thumb.dataset.active = '0';
+      const url = thumb.dataset.url || '';
+      const loadedUrl = thumb.dataset.loadedUrl || '';
+      const wasBlob = thumb.dataset.loadedIsBlob === '1';
+      const img = thumb.querySelector('img');
+      if (url) {
+        const pendingEntry = thumbCache.get(url);
+        if (pendingEntry) {
+          pendingEntry.waiters.delete(thumb);
+        }
+      }
+      if (img) {
+        img.classList.remove('loaded');
+        img.removeAttribute('src');
+      }
+      delete thumb.dataset.loadedUrl;
+      delete thumb.dataset.loadedIsBlob;
+      delete thumb.dataset.assignedSrc;
+      if (loadedUrl && wasBlob) {
+        const entry = thumbCache.get(loadedUrl);
+        if (entry) {
+          entry.refCount = Math.max(0, entry.refCount - 1);
+          maybeRevokeEntry(loadedUrl, entry);
+        }
+      }
+    }
+
+    function releaseAllThumbnails(container) {
+      container.querySelectorAll('.card-thumb').forEach((thumb) => {
+        if (thumbObserver) {
+          thumbObserver.unobserve(thumb);
+        }
+        releaseThumbnail(thumb);
+      });
+    }
+
+    function applyDirectFallback(thumb, img, url, hintW, hintH) {
+      if (hintW > 0 && hintH > 0 && hintW * hintH > MAX_DIRECT_IMAGE_PIXELS) {
+        thumb.classList.add('broken');
+        return;
+      }
+      assignThumbSrc(thumb, img, url, url, false);
+    }
+
+    async function processThumbQueue() {
+      if (isProcessingThumb) return;
+      isProcessingThumb = true;
+      try {
+        while (thumbQueue.length > 0) {
+          const job = thumbQueue.shift();
+          const entry = thumbCache.get(job.url);
+          if (!entry || entry.blobUrl || entry.failed || entry.useDirectFallback || entry.revokedPending) {
+            if (entry) entry.loading = false;
+            continue;
+          }
+          // Skip work if every waiting card already scrolled out of view.
+          const hasActiveWaiter = [...entry.waiters].some((t) => t.dataset.active === '1');
+          if (!hasActiveWaiter) {
+            entry.loading = false;
+            entry.waiters.clear();
+            continue;
+          }
+
+          try {
+            const rawBlob = await fetchImageBlobViaProxy(job.url);
+            const scaledBlob = await downscaleImageBlob(rawBlob, job.hintW, job.hintH);
+            if (entry.revokedPending) {
+              continue;
+            }
+            const blobUrl = URL.createObjectURL(scaledBlob);
+            entry.blobUrl = blobUrl;
+            for (const waiter of entry.waiters) {
+              if (waiter.dataset.active === '1') {
+                const img = waiter.querySelector('img');
+                if (img) assignThumbSrc(waiter, img, job.url, blobUrl, true);
+              }
+            }
+            evictThumbCache();
+          } catch (err) {
+            // If proxy failed due to CORS/offline/missing route or upstream bot-blocking (403),
+            // fall back safely to direct URL (guarded by XML dimension cap so oversized originals
+            // can't OOM the TV).
+            const errMsg = String((err && err.message) || '');
+            const isProxyUnavailable =
+              err && (
+                err.name === 'TypeError' ||
+                errMsg.includes('not configured') ||
+                errMsg === 'HTTP 403'
+              );
+            if (isProxyUnavailable) {
+              entry.useDirectFallback = true;
+              for (const waiter of entry.waiters) {
+                if (waiter.dataset.active === '1') {
+                  const img = waiter.querySelector('img');
+                  if (img) {
+                    applyDirectFallback(
+                      waiter,
+                      img,
+                      job.url,
+                      Number(waiter.dataset.imgW) || 0,
+                      Number(waiter.dataset.imgH) || 0
+                    );
+                  }
+                }
+              }
+            } else {
+              console.warn(`Thumbnail load failed for ${job.url}:`, err);
+              entry.failed = true;
+              for (const waiter of entry.waiters) {
+                waiter.classList.add('broken');
+              }
+            }
+          } finally {
+            entry.loading = false;
+            entry.waiters.clear();
+            maybeRevokeEntry(job.url, entry);
+          }
+        }
+      } finally {
+        isProcessingThumb = false;
+      }
+    }
+
+    function requestThumbnail(thumb) {
+      if (!state.showImages) return;
+      const url = thumb.dataset.url || '';
+      if (!url) return;
+      const img = thumb.querySelector('img');
+      if (!img) return;
+      thumb.dataset.active = '1';
+
+      const hintW = Number(thumb.dataset.imgW) || 0;
+      const hintH = Number(thumb.dataset.imgH) || 0;
+
+      if (!CORS_PROXY_URL) {
+        applyDirectFallback(thumb, img, url, hintW, hintH);
+        return;
+      }
+
+      const entry = getOrCreateCacheEntry(url);
+      if (entry.failed) {
+        thumb.classList.add('broken');
+        return;
+      }
+      if (entry.blobUrl) {
+        assignThumbSrc(thumb, img, url, entry.blobUrl, true);
+        return;
+      }
+      if (entry.useDirectFallback) {
+        applyDirectFallback(thumb, img, url, hintW, hintH);
+        return;
+      }
+
+      entry.waiters.add(thumb);
+      if (!entry.loading) {
+        entry.loading = true;
+        thumbQueue.push({ url, hintW, hintH });
+        processThumbQueue();
+      }
+    }
+
+    const thumbObserver = typeof IntersectionObserver !== 'undefined'
+      ? new IntersectionObserver(
+          (entries) => {
+            entries.forEach((ioEntry) => {
+              const thumb = ioEntry.target;
+              if (ioEntry.isIntersecting) {
+                requestThumbnail(thumb);
+              } else {
+                releaseThumbnail(thumb);
+              }
+            });
+          },
+          {
+            root: viewportEl,
+            rootMargin: '500px 0px'
+          }
+        )
+      : null;
 
     // =========================================================================
     // Card Rendering & Seamless Loop Measurement
@@ -1122,13 +1658,21 @@
       if (item.imageUrl) {
         const thumb = document.createElement('div');
         thumb.className = 'card-thumb';
+        thumb.dataset.url = item.imageUrl;
+        if (item.imageWidth) thumb.dataset.imgW = String(item.imageWidth);
+        if (item.imageHeight) thumb.dataset.imgH = String(item.imageHeight);
 
         const img = document.createElement('img');
-        img.src = item.imageUrl;
         img.alt = '';
         img.decoding = 'async';
         img.referrerPolicy = 'no-referrer';
+        img.addEventListener('load', () => {
+          if (img.hasAttribute('src')) {
+            img.classList.add('loaded');
+          }
+        });
         img.addEventListener('error', () => {
+          if (!img.hasAttribute('src')) return;
           thumb.classList.add('broken');
         });
 
@@ -1140,12 +1684,20 @@
     }
 
     function renderCopy(container, items) {
+      releaseAllThumbnails(container);
       const frag = document.createDocumentFragment();
       items.forEach((item) => {
         frag.appendChild(createCardElement(item));
       });
       container.innerHTML = '';
       container.appendChild(frag);
+      container.querySelectorAll('.card-thumb').forEach((thumb) => {
+        if (thumbObserver) {
+          thumbObserver.observe(thumb);
+        } else {
+          requestThumbnail(thumb);
+        }
+      });
     }
 
     function fillLoopCopies(items) {
@@ -1168,11 +1720,14 @@
     }
 
     function clearRenderedFeeds() {
+      releaseAllThumbnails(primaryCopyEl);
+      releaseAllThumbnails(cloneCopyEl);
       primaryCopyEl.innerHTML = '';
       cloneCopyEl.innerHTML = '';
       state.loopHeight = 0;
       state.offsetY = 0;
       scrollTrackEl.style.transform = 'translate3d(0, 0, 0)';
+      evictThumbCache(new Set());
     }
 
     function applyItems(items, { resetScroll = false } = {}) {
@@ -1286,8 +1841,26 @@
         document.body.classList.toggle('hide-summaries', !showSummaries);
       }
       if (typeof showImages === 'boolean') {
+        const changed = state.showImages !== showImages;
         state.showImages = showImages;
         document.body.classList.toggle('hide-images', !showImages);
+        if (changed) {
+          if (!showImages) {
+            releaseAllThumbnails(primaryCopyEl);
+            releaseAllThumbnails(cloneCopyEl);
+            evictThumbCache(new Set());
+          } else {
+            [primaryCopyEl, cloneCopyEl].forEach((container) => {
+              container.querySelectorAll('.card-thumb').forEach((thumb) => {
+                if (thumbObserver) {
+                  thumbObserver.observe(thumb);
+                } else {
+                  requestThumbnail(thumb);
+                }
+              });
+            });
+          }
+        }
       }
       syncLoopGeometryAfterLayoutChange();
     }

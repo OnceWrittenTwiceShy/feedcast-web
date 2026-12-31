@@ -5,6 +5,8 @@
 
 const ALLOWED_ORIGIN = 'https://oncewrittentwiceshy.github.io';
 const CACHE_TTL_SECONDS = 300;
+const IMAGE_CACHE_TTL_SECONDS = 86400;
+const MAX_IMAGE_BYTES = 15 * 1024 * 1024;
 
 function corsHeaders(origin) {
   const allow = origin === ALLOWED_ORIGIN ? origin : ALLOWED_ORIGIN;
@@ -29,6 +31,49 @@ function isBlockedHostname(hostname) {
     /^172\.(1[6-9]|2\d|3[01])\./.test(host) ||
     /^169\.254\./.test(host)
   );
+}
+
+async function handleImageProxy(target, headers) {
+  const upstream = await fetch(target.href, {
+    headers: {
+      'User-Agent': 'FeedCast-Image-Proxy/1.0',
+      'Accept': 'image/*,*/*;q=0.5'
+    },
+    cf: { cacheTtl: IMAGE_CACHE_TTL_SECONDS, cacheEverything: true }
+  });
+
+  if (!upstream.ok) {
+    return new Response(`Upstream image error: HTTP ${upstream.status}`, {
+      status: upstream.status,
+      headers
+    });
+  }
+
+  const contentType = (upstream.headers.get('Content-Type') || '').toLowerCase();
+  if (!contentType.startsWith('image/')) {
+    return new Response('Upstream URL did not return an image', {
+      status: 415,
+      headers
+    });
+  }
+
+  const contentLength = Number(upstream.headers.get('Content-Length'));
+  if (Number.isFinite(contentLength) && contentLength > MAX_IMAGE_BYTES) {
+    return new Response('Image exceeds size limit', {
+      status: 413,
+      headers
+    });
+  }
+
+  return new Response(upstream.body, {
+    status: upstream.status,
+    headers: {
+      ...headers,
+      'Content-Type': upstream.headers.get('Content-Type') || 'application/octet-stream',
+      'Cache-Control': `public, max-age=${IMAGE_CACHE_TTL_SECONDS}`,
+      'X-Content-Type-Options': 'nosniff'
+    }
+  });
 }
 
 export default {
@@ -64,6 +109,10 @@ export default {
     }
 
     try {
+      if (reqUrl.pathname === '/img') {
+        return await handleImageProxy(target, headers);
+      }
+
       const upstream = await fetch(target.href, {
         headers: {
           'User-Agent': 'FeedCast-RSS-Proxy/1.0',

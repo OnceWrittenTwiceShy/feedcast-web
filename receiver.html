@@ -428,7 +428,10 @@
     // Constants & Configuration
     // =========================================================================
     const NAMESPACE = 'urn:x-cast:com.custom.rssscroller';
-    const RSS2JSON_ENDPOINT = 'https://api.rss2json.com/v1/api.json?rss_url=';
+    // Optional CORS proxy prefix (e.g. Cloudflare Worker from worker/rss-proxy.js):
+    //   'https://your-worker.your-subdomain.workers.dev/?url='
+    // Direct fetch is always attempted first; feeds without CORS headers fall back here.
+    const CORS_PROXY_URL = '';
     const FETCH_TIMEOUT_MS = 12000;
 
     const DEMO_DEFAULT_FEEDS = [
@@ -464,7 +467,9 @@
       itemsSignature: '',
       activeSourcesCount: 0,
       failedSourcesCount: 0,
+      failedSources: [],
       isFetching: false,
+      pendingRefresh: null,
       refreshTimerId: null,
       offsetY: 0,
       loopHeight: 0,
@@ -606,18 +611,31 @@
     function updateStatusBar() {
       if (!state.hasReceivedConfig) {
         sourceStatusEl.textContent = 'Waiting for sender…';
+        sourceStatusEl.title = '';
         return;
       }
       if (state.feeds.length === 0) {
         sourceStatusEl.textContent = '0 active sources';
+        sourceStatusEl.title = '';
         return;
       }
       const srcLabel = `${state.activeSourcesCount} active source${state.activeSourcesCount === 1 ? '' : 's'}`;
       const storyLabel = state.items.length > 0 ? ` · ${state.items.length} stories` : '';
-      const failLabel = state.failedSourcesCount > 0
-        ? ` · ${state.failedSourcesCount} unavailable`
-        : '';
+      let failLabel = '';
+      if (state.failedSourcesCount > 0) {
+        if (state.failedSources.length === 1) {
+          const only = state.failedSources[0];
+          failLabel = ` · 1 unavailable (${only.host}: ${only.reason})`;
+        } else {
+          const uniqueReasons = [...new Set(state.failedSources.map((f) => f.reason))].slice(0, 2);
+          const suffix = uniqueReasons.length > 0 ? ` (${uniqueReasons.join(', ')})` : '';
+          failLabel = ` · ${state.failedSourcesCount} unavailable${suffix}`;
+        }
+      }
       sourceStatusEl.textContent = srcLabel + storyLabel + failLabel;
+      sourceStatusEl.title = state.failedSources
+        .map((f) => `${f.host}: ${f.reason}`)
+        .join('\n');
     }
 
     function showOverlay(title, subtitle, showSpinner = false) {
@@ -653,60 +671,224 @@
     setInterval(updateClockAndTimestamps, 15000);
 
     // =========================================================================
-    // Feed Fetching, Deduplication & Merging
+    // Feed Fetching, XML Sanitization & Parsing, Deduplication & Merging
     // =========================================================================
-    async function fetchSingleFeed(feedUrl) {
+    function sanitizeXml(rawXml) {
+      if (!rawXml || typeof rawXml !== 'string') return '';
+      // Strip BOM/leading whitespace (required before <?xml ...?>) and illegal XML 1.0 control chars.
+      const cleaned = rawXml
+        .replace(/^\uFEFF/, '')
+        .trimStart()
+        .replace(/[\x00-\x08\x0B\x0C\x0E-\x1F]/g, '');
+      // Escape bare '&' outside CDATA sections and XML comments.
+      return cleaned.replace(
+        /<!\[CDATA\[[\s\S]*?\]\]>|<!--[\s\S]*?-->|&(?!(?:amp|lt|gt|quot|apos|#\d+|#x[0-9a-fA-F]+);)/g,
+        (match) => (match === '&' ? '&amp;' : match)
+      );
+    }
+
+    function directChildrenByLocalName(parent, localNames) {
+      if (!parent || !parent.children) return [];
+      const wanted = new Set(localNames.map((n) => n.toLowerCase()));
+      const matches = [];
+      for (const child of parent.children) {
+        const local = (child.localName || child.nodeName || '').toLowerCase();
+        if (wanted.has(local)) {
+          matches.push(child);
+        }
+      }
+      return matches;
+    }
+
+    function firstChildText(parent, localNames) {
+      const el = directChildrenByLocalName(parent, localNames)[0];
+      return el ? (el.textContent || '').trim() : '';
+    }
+
+    function extractAtomLink(entry) {
+      const links = directChildrenByLocalName(entry, ['link']);
+      const alternate = links.find((el) => {
+        const rel = (el.getAttribute('rel') || 'alternate').toLowerCase();
+        return rel === 'alternate' && el.getAttribute('href');
+      });
+      const chosen = alternate || links.find((el) => el.getAttribute('href'));
+      if (chosen) {
+        return chosen.getAttribute('href').trim();
+      }
+      return firstChildText(entry, ['link']);
+    }
+
+    function isImageMediaNode(el) {
+      const url = el.getAttribute('url') || el.getAttribute('href') || '';
+      if (!url) return false;
+      const w = el.getAttribute('width');
+      const h = el.getAttribute('height');
+      if (w === '1' || h === '1') return false;
+      const medium = (el.getAttribute('medium') || '').toLowerCase();
+      if (medium === 'image') return true;
+      if (medium && medium !== 'image') return false;
+      return isLikelyImageEnclosure({ link: url, type: el.getAttribute('type') || '' });
+    }
+
+    function extractImageFromXmlNode(node, rawDescription, rawContent) {
+      const thumbs = node.getElementsByTagNameNS('*', 'thumbnail');
+      for (const thumb of thumbs) {
+        const candidate = normalizeImageUrl(thumb.getAttribute('url'));
+        if (candidate && thumb.getAttribute('width') !== '1' && thumb.getAttribute('height') !== '1') {
+          return candidate;
+        }
+      }
+
+      const mediaContents = node.getElementsByTagNameNS('*', 'content');
+      for (const media of mediaContents) {
+        if (isImageMediaNode(media)) {
+          const candidate = normalizeImageUrl(media.getAttribute('url'));
+          if (candidate) return candidate;
+        }
+      }
+
+      const enclosures = directChildrenByLocalName(node, ['enclosure']);
+      for (const enc of enclosures) {
+        if (isImageMediaNode(enc)) {
+          const candidate = normalizeImageUrl(enc.getAttribute('url'));
+          if (candidate) return candidate;
+        }
+      }
+
+      const atomLinks = directChildrenByLocalName(node, ['link']);
+      for (const linkEl of atomLinks) {
+        if ((linkEl.getAttribute('rel') || '').toLowerCase() === 'enclosure' && isImageMediaNode(linkEl)) {
+          const candidate = normalizeImageUrl(linkEl.getAttribute('href'));
+          if (candidate) return candidate;
+        }
+      }
+
+      return extractFirstImgSrcFromHtml(rawDescription) || extractFirstImgSrcFromHtml(rawContent);
+    }
+
+    function parseFeedXml(rawXml, feedUrl) {
+      const cleanXml = sanitizeXml(rawXml);
+      if (!cleanXml) {
+        throw new Error('Empty response');
+      }
+
+      const parser = new DOMParser();
+      const xmlDoc = parser.parseFromString(cleanXml, 'application/xml');
+      const parseErr = xmlDoc.querySelector('parsererror');
+      if (parseErr) {
+        const snippet = (parseErr.textContent || 'XML parse error').replace(/\s+/g, ' ').trim();
+        throw new Error(`XML parse error: ${snippet.slice(0, 80)}`);
+      }
+
+      const root = xmlDoc.documentElement;
+      const rootName = (root && (root.localName || root.nodeName) || '').toLowerCase();
+
+      let rawFeedTitle = '';
+      let entries = [];
+      let isAtom = false;
+
+      if (rootName === 'feed') {
+        isAtom = true;
+        rawFeedTitle = firstChildText(root, ['title']);
+        entries = directChildrenByLocalName(root, ['entry']);
+      } else if (rootName === 'rss' || rootName === 'rdf') {
+        const channel = directChildrenByLocalName(root, ['channel'])[0];
+        rawFeedTitle = channel ? firstChildText(channel, ['title']) : '';
+        entries = channel ? directChildrenByLocalName(channel, ['item']) : [];
+        if (entries.length === 0) {
+          entries = directChildrenByLocalName(root, ['item']);
+        }
+      } else {
+        throw new Error(`Unsupported feed root <${rootName || 'unknown'}>`);
+      }
+
+      const sourceName = sanitizeToPlainText(rawFeedTitle) || hostnameLabel(feedUrl);
+
+      return entries.map((node) => {
+        const title = sanitizeToPlainText(firstChildText(node, ['title'])) || 'Untitled';
+        const rawLink = isAtom ? extractAtomLink(node) : firstChildText(node, ['link']);
+        const rawDescription = isAtom
+          ? firstChildText(node, ['summary'])
+          : firstChildText(node, ['description']);
+        const rawContent = isAtom
+          ? firstChildText(node, ['content'])
+          : firstChildText(node, ['encoded', 'content']);
+        const rawSummary = rawDescription || rawContent || '';
+        const summary = sanitizeToPlainText(rawSummary);
+        const imageUrl = extractImageFromXmlNode(node, rawDescription, rawContent);
+        const rawDate = isAtom
+          ? firstChildText(node, ['published', 'updated'])
+          : firstChildText(node, ['pubDate', 'date', 'updated']);
+        const pubDateMs = parsePubDate(rawDate);
+        const dedupeKey = rawLink
+          ? rawLink.replace(/#.*$/, '').replace(/\/+$/, '').toLowerCase()
+          : title.toLowerCase().replace(/\s+/g, ' ');
+
+        return {
+          source: sourceName,
+          title,
+          summary,
+          imageUrl,
+          pubDateMs,
+          dedupeKey,
+          titleKey: title.toLowerCase().replace(/\s+/g, ' ')
+        };
+      });
+    }
+
+    async function fetchTextWithTimeout(url) {
       const controller = new AbortController();
       const timeoutId = setTimeout(() => controller.abort(), FETCH_TIMEOUT_MS);
-
       try {
-        const response = await fetch(RSS2JSON_ENDPOINT + encodeURIComponent(feedUrl), {
-          signal: controller.signal
-        });
+        const response = await fetch(url, { signal: controller.signal });
         if (!response.ok) {
-          throw new Error(`HTTP ${response.status}`);
+          const err = new Error(`HTTP ${response.status}`);
+          err.status = response.status;
+          throw err;
         }
-        const data = await response.json();
-        if (data.status !== 'ok' || !Array.isArray(data.items)) {
-          throw new Error(data.message || 'Invalid rss2json response');
+        return await response.text();
+      } catch (err) {
+        if (err && err.name === 'AbortError') {
+          throw new Error('timeout');
         }
-
-        const sourceName = sanitizeToPlainText(data.feed && data.feed.title) || hostnameLabel(feedUrl);
-
-        return data.items.map((item) => {
-          const title = sanitizeToPlainText(item.title) || 'Untitled';
-          const rawLink = typeof item.link === 'string' ? item.link.trim() : '';
-          const imageUrl = extractBestImageUrl(item);
-          const rawSummary = item.description || item.content || '';
-          const summary = sanitizeToPlainText(rawSummary);
-          const pubDateMs = parsePubDate(item.pubDate);
-          const dedupeKey = rawLink
-            ? rawLink.replace(/#.*$/, '').replace(/\/+$/, '').toLowerCase()
-            : title.toLowerCase().replace(/\s+/g, ' ');
-
-          return {
-            source: sourceName,
-            title,
-            summary,
-            imageUrl,
-            pubDateMs,
-            dedupeKey,
-            titleKey: title.toLowerCase().replace(/\s+/g, ' ')
-          };
-        });
+        throw err;
       } finally {
         clearTimeout(timeoutId);
       }
     }
 
+    function summarizeFeedError(err) {
+      if (!err) return 'unknown error';
+      if (err.name === 'TypeError') {
+        return CORS_PROXY_URL ? 'CORS/network' : 'CORS/network (set CORS_PROXY_URL)';
+      }
+      const msg = String(err.message || err);
+      return msg.length > 48 ? `${msg.slice(0, 45)}…` : msg;
+    }
+
+    async function fetchSingleFeed(feedUrl) {
+      let rawXml;
+      try {
+        rawXml = await fetchTextWithTimeout(feedUrl);
+      } catch (directErr) {
+        if (!CORS_PROXY_URL) {
+          throw directErr;
+        }
+        rawXml = await fetchTextWithTimeout(CORS_PROXY_URL + encodeURIComponent(feedUrl));
+      }
+      return parseFeedXml(rawXml, feedUrl);
+    }
+
     async function refreshFeeds({ immediateSwap = false } = {}) {
       const targetFeeds = [...state.feeds];
       if (targetFeeds.length === 0) {
+        state.pendingRefresh = null;
         state.items = [];
         state.pendingItems = null;
         state.itemsSignature = '';
         state.activeSourcesCount = 0;
         state.failedSourcesCount = 0;
+        state.failedSources = [];
         clearRenderedFeeds();
         updateStatusBar();
         showOverlay(
@@ -716,7 +898,15 @@
         return;
       }
 
-      if (state.isFetching) return;
+      if (state.isFetching) {
+        // Queue a follow-up refresh so mid-flight feed changes are never dropped.
+        state.pendingRefresh = {
+          immediateSwap: Boolean(
+            (state.pendingRefresh && state.pendingRefresh.immediateSwap) || immediateSwap
+          )
+        };
+        return;
+      }
       state.isFetching = true;
 
       if (state.items.length === 0) {
@@ -726,7 +916,7 @@
       try {
         const results = await Promise.allSettled(targetFeeds.map((url) => fetchSingleFeed(url)));
 
-        // Ignore stale results if feeds changed mid-flight.
+        // Ignore stale results if feeds changed mid-flight; finally will run queued refresh.
         const feedsChangedDuringFetch =
           targetFeeds.length !== state.feeds.length ||
           targetFeeds.some((u, i) => u !== state.feeds[i]);
@@ -737,13 +927,17 @@
         const merged = [];
         const seenLinks = new Set();
         const seenTitles = new Set();
+        const failedSources = [];
         let succeeded = 0;
-        let failed = 0;
 
         results.forEach((result, index) => {
           if (result.status !== 'fulfilled') {
-            failed += 1;
-            console.warn(`Feed fetch failed for ${targetFeeds[index]}:`, result.reason);
+            const url = targetFeeds[index];
+            failedSources.push({
+              host: hostnameLabel(url),
+              reason: summarizeFeedError(result.reason)
+            });
+            console.warn(`Feed fetch failed for ${url}:`, result.reason);
             return;
           }
           succeeded += 1;
@@ -761,13 +955,17 @@
         merged.sort((a, b) => b.pubDateMs - a.pubDateMs);
 
         state.activeSourcesCount = succeeded;
-        state.failedSourcesCount = failed;
+        state.failedSourcesCount = failedSources.length;
+        state.failedSources = failedSources;
 
         if (merged.length === 0) {
           if (state.items.length === 0) {
+            const detail = failedSources.length > 0
+              ? ` (${failedSources.map((f) => `${f.host}: ${f.reason}`).slice(0, 3).join('; ')})`
+              : '';
             showOverlay(
               'Unable to Load Articles',
-              'None of the active feeds returned articles. They will be retried automatically.'
+              `None of the active feeds returned articles${detail}. They will be retried automatically.`
             );
           }
           updateStatusBar();
@@ -792,6 +990,11 @@
         updateStatusBar();
       } finally {
         state.isFetching = false;
+        if (state.pendingRefresh) {
+          const next = state.pendingRefresh;
+          state.pendingRefresh = null;
+          refreshFeeds(next);
+        }
       }
     }
 

@@ -431,7 +431,7 @@
     // Optional CORS proxy prefix (e.g. Cloudflare Worker from worker/rss-proxy.js):
     //   'https://your-worker.your-subdomain.workers.dev/?url='
     // Direct fetch is always attempted first; feeds without CORS headers fall back here.
-    const CORS_PROXY_URL = '';
+    const CORS_PROXY_URL = 'https://feedcast-rss-proxy.oncester.workers.dev/?url=';
     const FETCH_TIMEOUT_MS = 12000;
 
     const DEMO_DEFAULT_FEEDS = [

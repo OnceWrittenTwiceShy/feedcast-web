@@ -393,6 +393,39 @@
       line-height: 1.5;
       color: var(--text-muted);
     }
+
+    /* Diagnostic mode toggles (driven by URL params or sender debugOptions) */
+    body.debug-no-blur .top-bar {
+      backdrop-filter: none;
+      background: rgba(11, 15, 23, 0.98);
+    }
+
+    body.debug-no-blur .scroll-track {
+      will-change: auto;
+    }
+
+    body.debug-no-blur .news-card {
+      box-shadow: none;
+    }
+
+    .debug-hud {
+      position: fixed;
+      left: 20px;
+      bottom: 20px;
+      max-width: min(86vw, 960px);
+      padding: 10px 14px;
+      border-radius: 10px;
+      background: rgba(2, 6, 23, 0.92);
+      border: 1px solid rgba(56, 189, 248, 0.55);
+      color: #e2e8f0;
+      font-family: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      font-size: 0.92rem;
+      line-height: 1.4;
+      z-index: 50;
+      pointer-events: none;
+      white-space: pre-wrap;
+      word-break: break-all;
+    }
   </style>
 </head>
 <body class="headline-medium body-medium">
@@ -430,6 +463,9 @@
     </p>
   </div>
 
+  <!-- Optional on-screen diagnostics HUD (off by default) -->
+  <div id="debugHud" class="debug-hud" hidden></div>
+
   <!-- Official Google Cast Application Framework (CAF) Receiver SDK -->
   <script src="https://www.gstatic.com/cast/sdk/libs/caf_receiver/v3/cast_receiver_framework.js"></script>
 
@@ -437,6 +473,7 @@
     // =========================================================================
     // Constants & Configuration
     // =========================================================================
+    const RECEIVER_BUILD = 'dbg1';
     const NAMESPACE = 'urn:x-cast:com.custom.rssscroller';
     // Optional CORS proxy prefix (e.g. Cloudflare Worker from worker/rss-proxy.js):
     //   'https://your-worker.your-subdomain.workers.dev/?url='
@@ -446,8 +483,8 @@
     const MAX_THUMB_WIDTH = 560; // 2x DPR for largest 280px card thumbnail slot
     const MAX_THUMB_HEIGHT = 420;
     const MAX_THUMB_BYTES = 15 * 1024 * 1024;
-    const MAX_DECODE_PIXELS = 60_000_000; // Safety cap before attempting decode
-    const MAX_DIRECT_IMAGE_PIXELS = 4_000_000; // Fallback cap when downscaling unavailable (~16 MB RGBA)
+    const MAX_DECODE_PIXELS = 60000000; // Safety cap before attempting decode
+    const MAX_DIRECT_IMAGE_PIXELS = 4000000; // Fallback cap when downscaling unavailable (~16 MB RGBA)
     const MAX_THUMB_CACHE_ENTRIES = 64;
     const SMALL_IMAGE_PASSTHROUGH_BYTES = 350 * 1024;
 
@@ -494,7 +531,23 @@
       loopHeight: 0,
       lastFrameTime: 0,
       rafId: null,
-      hasReceivedConfig: false
+      hasReceivedConfig: false,
+      debug: {
+        hud: false,
+        maxDim: 0,
+        noCanvas: false,
+        noBlur: false,
+        decodeDelayMs: 0
+      }
+    };
+
+    const debugStats = {
+      loaded: 0,
+      skipped: 0,
+      failed: 0,
+      lastStep: 'idle',
+      lastDims: '-',
+      lastFile: '-'
     };
 
     // DOM elements
@@ -510,6 +563,7 @@
     const stateSpinnerEl = document.getElementById('stateSpinner');
     const stateTitleEl = document.getElementById('stateTitle');
     const stateSubtitleEl = document.getElementById('stateSubtitle');
+    const debugHudEl = document.getElementById('debugHud');
 
     // =========================================================================
     // Helpers: Sanitization, Dates, Source Styling
@@ -686,6 +740,73 @@
       sourceStatusEl.title = state.failedSources
         .map((f) => `${f.host}: ${f.reason}`)
         .join('\n');
+      updateDebugHud();
+    }
+
+    function shortImageName(url) {
+      if (!url) return '-';
+      try {
+        const parsed = new URL(url);
+        const seg = parsed.pathname.split('/').pop() || parsed.hostname;
+        return decodeURIComponent(seg).slice(0, 64);
+      } catch {
+        return String(url).slice(-64);
+      }
+    }
+
+    function updateDebugHud(step, dims, url) {
+      if (step !== undefined) debugStats.lastStep = step;
+      if (dims !== undefined) debugStats.lastDims = dims;
+      if (url !== undefined) debugStats.lastFile = shortImageName(url);
+      if (!debugHudEl) return;
+      debugHudEl.hidden = !state.debug.hud;
+      if (!state.debug.hud) return;
+
+      const flags = [];
+      if (state.debug.maxDim > 0) flags.push(`maxDim=${state.debug.maxDim}`);
+      if (state.debug.noCanvas) flags.push('noCanvas');
+      if (state.debug.noBlur) flags.push('noBlur');
+      if (state.debug.decodeDelayMs > 0) flags.push(`delay=${state.debug.decodeDelayMs}ms`);
+      const flagStr = flags.length > 0 ? flags.join(' ') : 'default';
+      const ageStr = state.maxAgeHours ? formatAgeLimit(state.maxAgeHours) : 'unlimited';
+
+      debugHudEl.textContent =
+        `FeedCast ${RECEIVER_BUILD} | items ${state.items.length}/${state.allItems.length} | age=${ageStr} | ${flagStr}\n` +
+        `thumbs ok=${debugStats.loaded} skip=${debugStats.skipped} err=${debugStats.failed} q=${thumbQueue.length}\n` +
+        `step: ${debugStats.lastStep} | ${debugStats.lastDims} | ${debugStats.lastFile}`;
+    }
+
+    function setScrollTransform(offsetY) {
+      const y = (-offsetY).toFixed(2);
+      scrollTrackEl.style.transform = state.debug.noBlur
+        ? `translateY(${y}px)`
+        : `translate3d(0, ${y}px, 0)`;
+    }
+
+    function isOverMaxDim(width, height) {
+      const limit = state.debug.maxDim;
+      if (!limit || limit <= 0) return false;
+      return (width > limit) || (height > limit);
+    }
+
+    function createSkipError(message) {
+      const err = new Error(message);
+      err.isDebugSkip = true;
+      return err;
+    }
+
+    function delayMs(ms) {
+      return new Promise((resolve) => setTimeout(resolve, ms));
+    }
+
+    function nextPaint() {
+      return new Promise((resolve) => {
+        if (typeof requestAnimationFrame === 'function') {
+          requestAnimationFrame(() => setTimeout(resolve, 0));
+        } else {
+          setTimeout(resolve, 0);
+        }
+      });
     }
 
     function showOverlay(title, subtitle, showSpinner = false) {
@@ -1236,7 +1357,7 @@
       };
     }
 
-    async function downscaleImageBlob(blob, hintW, hintH) {
+    async function downscaleImageBlob(blob, hintW, hintH, rawUrl) {
       if (!blob || blob.size === 0 || blob.size > MAX_THUMB_BYTES) {
         throw new Error('Image empty or too large');
       }
@@ -1246,13 +1367,19 @@
         return blob;
       }
 
+      updateDebugHud('read-dims', `${hintW || '?'}x${hintH || '?'}`, rawUrl);
       const headerSlice = blob.slice(0, 128 * 1024);
       const headerBytes = new Uint8Array(await headerSlice.arrayBuffer());
       const dims = readImageDimensions(headerBytes) ||
         (hintW > 0 && hintH > 0 ? { width: hintW, height: hintH } : null);
+      const dimLabel = dims ? `${dims.width}x${dims.height}` : '?x?';
+
+      if (dims && isOverMaxDim(dims.width, dims.height)) {
+        throw createSkipError(`Skipped (>maxDim ${state.debug.maxDim}): ${dimLabel}`);
+      }
 
       if (dims && dims.width * dims.height > MAX_DECODE_PIXELS) {
-        throw new Error(`Image too large (${dims.width}x${dims.height})`);
+        throw createSkipError(`Image too large (${dimLabel})`);
       }
 
       // Small images (e.g., already <= 560x420 or animated GIFs under passthrough cap) don't need re-encoding.
@@ -1268,9 +1395,19 @@
         return blob;
       }
 
+      if (state.debug.decodeDelayMs > 0) {
+        updateDebugHud('wait-decode', dimLabel, rawUrl);
+        await delayMs(state.debug.decodeDelayMs);
+      }
+
       const target = dims ? computeTargetSize(dims.width, dims.height) : null;
       if (typeof createImageBitmap !== 'function') {
         throw new Error('createImageBitmap unavailable');
+      }
+
+      updateDebugHud('createImageBitmap', dimLabel, rawUrl);
+      if (state.debug.hud) {
+        await nextPaint();
       }
 
       let bitmap;
@@ -1283,8 +1420,8 @@
           });
         } catch {
           // Older WebViews may reject resize options; only decode unresized if safe.
-          if (dims && dims.width * dims.height > 16_000_000) {
-            throw new Error('Resize unsupported for large image');
+          if (dims && dims.width * dims.height > 16000000) {
+            throw createSkipError('Resize unsupported for large image');
           }
           bitmap = await createImageBitmap(blob);
         }
@@ -1304,6 +1441,10 @@
           width: bitmap.width,
           height: bitmap.height
         };
+        updateDebugHud('canvas-draw', `${dimLabel}->${finalSize.width}x${finalSize.height}`, rawUrl);
+        if (state.debug.hud) {
+          await nextPaint();
+        }
         if (!resizeCanvas) {
           resizeCanvas = document.createElement('canvas');
         }
@@ -1315,6 +1456,7 @@
         ctx.fillRect(0, 0, finalSize.width, finalSize.height);
         ctx.drawImage(bitmap, 0, 0, finalSize.width, finalSize.height);
 
+        updateDebugHud('canvas-toBlob', `${finalSize.width}x${finalSize.height}`, rawUrl);
         const outBlob = await new Promise((resolve) => {
           resizeCanvas.toBlob((b) => resolve(b), 'image/jpeg', 0.82);
         });
@@ -1366,6 +1508,8 @@
         };
         thumbCache.set(url, entry);
       } else {
+        // Entry is actively requested again; cancel any pending eviction from an earlier clear.
+        entry.revokedPending = false;
         // Refresh LRU order.
         thumbCache.delete(url);
         thumbCache.set(url, entry);
@@ -1492,12 +1636,40 @@
           }
 
           try {
+            if (isOverMaxDim(job.hintW, job.hintH)) {
+              throw createSkipError(`Skipped (XML ${job.hintW}x${job.hintH} > ${state.debug.maxDim})`);
+            }
+
+            updateDebugHud('fetch', `${job.hintW || '?'}x${job.hintH || '?'}`, job.url);
             const rawBlob = await fetchImageBlobViaProxy(job.url);
-            const scaledBlob = await downscaleImageBlob(rawBlob, job.hintW, job.hintH);
+
+            let finalBlob;
+            if (state.debug.noCanvas) {
+              const headerSlice = rawBlob.slice(0, 128 * 1024);
+              const headerBytes = new Uint8Array(await headerSlice.arrayBuffer());
+              const dims = readImageDimensions(headerBytes) ||
+                (job.hintW > 0 && job.hintH > 0 ? { width: job.hintW, height: job.hintH } : null);
+              const dimLabel = dims ? `${dims.width}x${dims.height}` : '?x?';
+              if (dims && isOverMaxDim(dims.width, dims.height)) {
+                throw createSkipError(`Skipped (>maxDim ${state.debug.maxDim}): ${dimLabel}`);
+              }
+              if (state.debug.decodeDelayMs > 0) {
+                updateDebugHud('wait-raw', dimLabel, job.url);
+                await delayMs(state.debug.decodeDelayMs);
+              }
+              updateDebugHud('display-raw', dimLabel, job.url);
+              if (state.debug.hud) {
+                await nextPaint();
+              }
+              finalBlob = rawBlob;
+            } else {
+              finalBlob = await downscaleImageBlob(rawBlob, job.hintW, job.hintH, job.url);
+            }
+
             if (entry.revokedPending) {
               continue;
             }
-            const blobUrl = URL.createObjectURL(scaledBlob);
+            const blobUrl = URL.createObjectURL(finalBlob);
             entry.blobUrl = blobUrl;
             for (const waiter of entry.waiters) {
               if (waiter.dataset.active === '1') {
@@ -1505,8 +1677,19 @@
                 if (img) assignThumbSrc(waiter, img, job.url, blobUrl, true);
               }
             }
+            debugStats.loaded += 1;
+            updateDebugHud('display-ok', undefined, job.url);
             evictThumbCache();
           } catch (err) {
+            if (err && err.isDebugSkip) {
+              debugStats.skipped += 1;
+              updateDebugHud('skip', undefined, job.url);
+              entry.failed = true;
+              for (const waiter of entry.waiters) {
+                waiter.classList.add('broken');
+              }
+              continue;
+            }
             // If proxy failed due to CORS/offline/missing route or upstream bot-blocking (403),
             // fall back safely to direct URL (guarded by XML dimension cap so oversized originals
             // can't OOM the TV).
@@ -1519,6 +1702,7 @@
               );
             if (isProxyUnavailable) {
               entry.useDirectFallback = true;
+              updateDebugHud('direct-fallback', undefined, job.url);
               for (const waiter of entry.waiters) {
                 if (waiter.dataset.active === '1') {
                   const img = waiter.querySelector('img');
@@ -1535,6 +1719,8 @@
               }
             } else {
               console.warn(`Thumbnail load failed for ${job.url}:`, err);
+              debugStats.failed += 1;
+              updateDebugHud(`err:${errMsg.slice(0, 24)}`, undefined, job.url);
               entry.failed = true;
               for (const waiter of entry.waiters) {
                 waiter.classList.add('broken');
@@ -1726,7 +1912,7 @@
       cloneCopyEl.innerHTML = '';
       state.loopHeight = 0;
       state.offsetY = 0;
-      scrollTrackEl.style.transform = 'translate3d(0, 0, 0)';
+      setScrollTransform(0);
       evictThumbCache(new Set());
     }
 
@@ -1736,7 +1922,7 @@
       fillLoopCopies(items);
       if (resetScroll) {
         state.offsetY = 0;
-        scrollTrackEl.style.transform = 'translate3d(0, 0, 0)';
+        setScrollTransform(0);
       } else if (state.loopHeight > 0) {
         state.offsetY = state.offsetY % state.loopHeight;
       }
@@ -1766,7 +1952,7 @@
           }
         }
 
-        scrollTrackEl.style.transform = `translate3d(0, ${-state.offsetY.toFixed(2)}px, 0)`;
+        setScrollTransform(state.offsetY);
       }
 
       state.rafId = requestAnimationFrame(scrollFrame);
@@ -1865,10 +2051,79 @@
       syncLoopGeometryAfterLayoutChange();
     }
 
+    function normalizeDebugOptions(raw) {
+      if (!raw || typeof raw !== 'object') return null;
+      const maxDimNum = Number(raw.maxDim);
+      const delayNum = Number(raw.decodeDelayMs);
+      return {
+        hud: Boolean(raw.hud),
+        maxDim: Number.isFinite(maxDimNum) && maxDimNum > 0 ? Math.round(maxDimNum) : 0,
+        noCanvas: Boolean(raw.noCanvas),
+        noBlur: Boolean(raw.noBlur),
+        decodeDelayMs: Number.isFinite(delayNum) && delayNum > 0 ? Math.min(10000, Math.round(delayNum)) : 0
+      };
+    }
+
+    function applyDebugOptions(nextOpts) {
+      if (!nextOpts) return;
+      const prev = state.debug;
+      const imagePipelineChanged =
+        prev.maxDim !== nextOpts.maxDim || prev.noCanvas !== nextOpts.noCanvas;
+      state.debug = nextOpts;
+      document.body.classList.toggle('debug-no-blur', Boolean(nextOpts.noBlur));
+      setScrollTransform(state.offsetY);
+      updateDebugHud();
+
+      if (imagePipelineChanged && state.showImages && state.items.length > 0) {
+        debugStats.loaded = 0;
+        debugStats.skipped = 0;
+        debugStats.failed = 0;
+        releaseAllThumbnails(primaryCopyEl);
+        releaseAllThumbnails(cloneCopyEl);
+        thumbQueue.length = 0;
+        evictThumbCache(new Set());
+        [primaryCopyEl, cloneCopyEl].forEach((container) => {
+          container.querySelectorAll('.card-thumb').forEach((thumb) => {
+            thumb.classList.remove('broken');
+            if (thumbObserver) {
+              thumbObserver.observe(thumb);
+            } else {
+              requestThumbnail(thumb);
+            }
+          });
+        });
+      }
+    }
+
+    function parseDebugParams(params) {
+      const parseBool = (key) => {
+        const val = params.get(key);
+        return val === '1' || val === 'true';
+      };
+      const hasAny =
+        params.has('debug') ||
+        params.has('maxDim') ||
+        params.has('noCanvas') ||
+        params.has('noBlur') ||
+        params.has('decodeDelayMs');
+      if (!hasAny) return null;
+      return normalizeDebugOptions({
+        hud: parseBool('debug'),
+        maxDim: Number(params.get('maxDim')) || 0,
+        noCanvas: parseBool('noCanvas'),
+        noBlur: parseBool('noBlur'),
+        decodeDelayMs: Number(params.get('decodeDelayMs')) || 0
+      });
+    }
+
     function handleConfigUpdate(payload) {
       if (!payload || payload.type !== 'CONFIG_UPDATE') return;
 
       state.hasReceivedConfig = true;
+
+      if (payload.debugOptions) {
+        applyDebugOptions(normalizeDebugOptions(payload.debugOptions));
+      }
 
       if (typeof payload.speed === 'number' && Number.isFinite(payload.speed)) {
         state.speed = Math.max(0, Math.min(250, payload.speed));
@@ -1944,6 +2199,7 @@
         return fallback;
       };
 
+      const urlDebug = parseDebugParams(params);
       handleConfigUpdate({
         type: 'CONFIG_UPDATE',
         feeds,
@@ -1953,12 +2209,17 @@
         showSummaries: parseBoolParam('showSummaries', true),
         showImages: parseBoolParam('showImages', true),
         refreshMinutes: Number(params.get('refreshMinutes')) || 10,
-        maxAgeHours: normalizeMaxAgeHours(params.get('maxAgeHours'))
+        maxAgeHours: normalizeMaxAgeHours(params.get('maxAgeHours')),
+        ...(urlDebug ? { debugOptions: urlDebug } : {})
       });
     }
 
     function initReceiver() {
       const params = new URLSearchParams(window.location.search);
+      const urlDebug = parseDebugParams(params);
+      if (urlDebug) {
+        applyDebugOptions(urlDebug);
+      }
       const isDemo = params.get('demo') === '1' || params.get('demo') === 'true';
 
       if (isDemo) {

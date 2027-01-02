@@ -825,6 +825,54 @@
       color: var(--text-muted);
     }
 
+    .debug-details {
+      margin-bottom: 18px;
+      background: var(--surface-elevated);
+      border: 1px solid var(--border);
+      border-radius: var(--radius-sm);
+      padding: 10px 14px;
+    }
+
+    .debug-details summary {
+      cursor: pointer;
+      font-size: 0.84rem;
+      font-weight: 600;
+      color: var(--text-muted);
+      user-select: none;
+    }
+
+    .debug-details[open] summary {
+      margin-bottom: 12px;
+      color: var(--text);
+    }
+
+    .debug-grid {
+      display: grid;
+      grid-template-columns: repeat(2, 1fr);
+      gap: 10px 16px;
+      align-items: center;
+    }
+
+    .debug-option {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 10px;
+      font-size: 0.82rem;
+      color: var(--text-muted);
+      cursor: pointer;
+      user-select: none;
+    }
+
+    .debug-option select {
+      padding: 5px 8px;
+      border-radius: 6px;
+      border: 1px solid var(--border);
+      background: var(--bg);
+      color: var(--text);
+      font-size: 0.8rem;
+    }
+
     .sync-row {
       display: flex;
       align-items: center;
@@ -1033,6 +1081,37 @@
         </div>
       </div>
 
+      <details class="debug-details">
+        <summary>TV Diagnostics (Debug Flags)</summary>
+        <div class="debug-grid">
+          <label class="debug-option" for="debugHudToggle">
+            <span>On-screen Debug HUD</span>
+            <input id="debugHudToggle" type="checkbox" />
+          </label>
+          <label class="debug-option" for="debugMaxDimSelect">
+            <span>Max Image Dimension</span>
+            <select id="debugMaxDimSelect">
+              <option value="0">Default (60 MP)</option>
+              <option value="4096">4096 px</option>
+              <option value="2048">2048 px</option>
+              <option value="1280">1280 px</option>
+            </select>
+          </label>
+          <label class="debug-option" for="debugNoCanvasToggle">
+            <span>Bypass Canvas / createImageBitmap</span>
+            <input id="debugNoCanvasToggle" type="checkbox" />
+          </label>
+          <label class="debug-option" for="debugNoBlurToggle">
+            <span>Disable Blur &amp; GPU Shadow</span>
+            <input id="debugNoBlurToggle" type="checkbox" />
+          </label>
+          <label class="debug-option" for="debugSlowQueueToggle">
+            <span>Slow Image Queue (2s pause)</span>
+            <input id="debugSlowQueueToggle" type="checkbox" />
+          </label>
+        </div>
+      </details>
+
       <div class="sync-row">
         <span id="syncFeedback" class="sync-meta">Changes save automatically to this browser.</span>
         <button id="syncBtn" type="button" class="btn btn-primary">Sync / Update TV</button>
@@ -1121,7 +1200,14 @@
       refreshMinutes: 10,
       showSummaries: true,
       showImages: true,
-      maxAgeHours: null
+      maxAgeHours: null,
+      debugOptions: {
+        hud: false,
+        maxDim: 0,
+        noCanvas: false,
+        noBlur: false,
+        decodeDelayMs: 0
+      }
     };
 
     // =========================================================================
@@ -1132,7 +1218,7 @@
     let collapsedCategories = new Set(); // UI-only collapse state (category key lowercase)
     let activeTopInline = null; // null | 'feed' | 'category'
     let activeCategoryInline = null; // category name string | null
-    let settings = { ...DEFAULT_SETTINGS };
+    let settings = { ...DEFAULT_SETTINGS, debugOptions: { ...DEFAULT_SETTINGS.debugOptions } };
     let lastLimitHours = 24;
     let castSession = null;
     let castReady = false;
@@ -1156,6 +1242,11 @@
     const maxAgeInputsRow = document.getElementById('maxAgeInputsRow');
     const maxAgeDaysInput = document.getElementById('maxAgeDaysInput');
     const maxAgeHoursInput = document.getElementById('maxAgeHoursInput');
+    const debugHudToggle = document.getElementById('debugHudToggle');
+    const debugMaxDimSelect = document.getElementById('debugMaxDimSelect');
+    const debugNoCanvasToggle = document.getElementById('debugNoCanvasToggle');
+    const debugNoBlurToggle = document.getElementById('debugNoBlurToggle');
+    const debugSlowQueueToggle = document.getElementById('debugSlowQueueToggle');
     const syncBtn = document.getElementById('syncBtn');
     const syncFeedbackEl = document.getElementById('syncFeedback');
     const topAddFeedBtn = document.getElementById('topAddFeedBtn');
@@ -1257,12 +1348,23 @@
             showImages: typeof parsed.showImages === 'boolean'
               ? parsed.showImages
               : DEFAULT_SETTINGS.showImages,
-            maxAgeHours
+            maxAgeHours,
+            debugOptions: {
+              hud: Boolean(parsed.debugOptions && parsed.debugOptions.hud),
+              maxDim: Number(parsed.debugOptions && parsed.debugOptions.maxDim) > 0
+                ? Math.round(Number(parsed.debugOptions.maxDim))
+                : 0,
+              noCanvas: Boolean(parsed.debugOptions && parsed.debugOptions.noCanvas),
+              noBlur: Boolean(parsed.debugOptions && parsed.debugOptions.noBlur),
+              decodeDelayMs: Number(parsed.debugOptions && parsed.debugOptions.decodeDelayMs) > 0
+                ? Math.round(Number(parsed.debugOptions.decodeDelayMs))
+                : 0
+            }
           };
         }
       } catch (err) {
         console.warn('Could not read saved settings from localStorage:', err);
-        settings = { ...DEFAULT_SETTINGS };
+        settings = { ...DEFAULT_SETTINGS, debugOptions: { ...DEFAULT_SETTINGS.debugOptions } };
       }
     }
 
@@ -1667,6 +1769,13 @@
       } else {
         maxAgeValueEl.textContent = `Last ${hours}h`;
       }
+
+      const dbg = settings.debugOptions || DEFAULT_SETTINGS.debugOptions;
+      debugHudToggle.checked = Boolean(dbg.hud);
+      debugMaxDimSelect.value = String(dbg.maxDim || 0);
+      debugNoCanvasToggle.checked = Boolean(dbg.noCanvas);
+      debugNoBlurToggle.checked = Boolean(dbg.noBlur);
+      debugSlowQueueToggle.checked = Number(dbg.decodeDelayMs) > 0;
     }
 
     function createFeedItemElement(feed) {
@@ -2110,6 +2219,24 @@
     maxAgeDaysInput.addEventListener('change', commitMaxAgeInputs);
     maxAgeHoursInput.addEventListener('change', commitMaxAgeInputs);
 
+    function commitDebugOptions() {
+      settings.debugOptions = {
+        hud: Boolean(debugHudToggle.checked),
+        maxDim: Number(debugMaxDimSelect.value) || 0,
+        noCanvas: Boolean(debugNoCanvasToggle.checked),
+        noBlur: Boolean(debugNoBlurToggle.checked),
+        decodeDelayMs: debugSlowQueueToggle.checked ? 2000 : 0
+      };
+      saveSettings();
+      scheduleSync(0);
+    }
+
+    debugHudToggle.addEventListener('change', commitDebugOptions);
+    debugMaxDimSelect.addEventListener('change', commitDebugOptions);
+    debugNoCanvasToggle.addEventListener('change', commitDebugOptions);
+    debugNoBlurToggle.addEventListener('change', commitDebugOptions);
+    debugSlowQueueToggle.addEventListener('change', commitDebugOptions);
+
     syncBtn.addEventListener('click', () => {
       sendConfigUpdate(true);
     });
@@ -2127,7 +2254,8 @@
         refreshMinutes: settings.refreshMinutes,
         showSummaries: settings.showSummaries,
         showImages: settings.showImages,
-        maxAgeHours: settings.maxAgeHours
+        maxAgeHours: settings.maxAgeHours,
+        debugOptions: settings.debugOptions
       };
     }
 

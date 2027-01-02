@@ -473,7 +473,7 @@
     // =========================================================================
     // Constants & Configuration
     // =========================================================================
-    const RECEIVER_BUILD = 'dbg1';
+    const RECEIVER_BUILD = 'dbg2';
     const NAMESPACE = 'urn:x-cast:com.custom.rssscroller';
     // Optional CORS proxy prefix (e.g. Cloudflare Worker from worker/rss-proxy.js):
     //   'https://your-worker.your-subdomain.workers.dev/?url='
@@ -482,8 +482,9 @@
     const FETCH_TIMEOUT_MS = 12000;
     const MAX_THUMB_WIDTH = 560; // 2x DPR for largest 280px card thumbnail slot
     const MAX_THUMB_HEIGHT = 420;
+    const MAX_THUMB_DIMENSION = 4096; // Hard per-side cap to prevent Cast GPU/decoder crashes
     const MAX_THUMB_BYTES = 15 * 1024 * 1024;
-    const MAX_DECODE_PIXELS = 60000000; // Safety cap before attempting decode
+    const MAX_DECODE_PIXELS = 16000000; // 16 MP safety cap before attempting decode
     const MAX_DIRECT_IMAGE_PIXELS = 4000000; // Fallback cap when downscaling unavailable (~16 MB RGBA)
     const MAX_THUMB_CACHE_ENTRIES = 64;
     const SMALL_IMAGE_PASSTHROUGH_BYTES = 350 * 1024;
@@ -783,9 +784,13 @@
         : `translate3d(0, ${y}px, 0)`;
     }
 
+    function effectiveMaxDim() {
+      const override = state.debug.maxDim;
+      return override > 0 ? Math.min(MAX_THUMB_DIMENSION, override) : MAX_THUMB_DIMENSION;
+    }
+
     function isOverMaxDim(width, height) {
-      const limit = state.debug.maxDim;
-      if (!limit || limit <= 0) return false;
+      const limit = effectiveMaxDim();
       return (width > limit) || (height > limit);
     }
 
@@ -1375,7 +1380,7 @@
       const dimLabel = dims ? `${dims.width}x${dims.height}` : '?x?';
 
       if (dims && isOverMaxDim(dims.width, dims.height)) {
-        throw createSkipError(`Skipped (>maxDim ${state.debug.maxDim}): ${dimLabel}`);
+        throw createSkipError(`Skipped (>maxDim ${effectiveMaxDim()}): ${dimLabel}`);
       }
 
       if (dims && dims.width * dims.height > MAX_DECODE_PIXELS) {
@@ -1609,7 +1614,11 @@
     }
 
     function applyDirectFallback(thumb, img, url, hintW, hintH) {
-      if (hintW > 0 && hintH > 0 && hintW * hintH > MAX_DIRECT_IMAGE_PIXELS) {
+      if (
+        hintW > 0 &&
+        hintH > 0 &&
+        (isOverMaxDim(hintW, hintH) || hintW * hintH > MAX_DIRECT_IMAGE_PIXELS)
+      ) {
         thumb.classList.add('broken');
         return;
       }
@@ -1637,7 +1646,7 @@
 
           try {
             if (isOverMaxDim(job.hintW, job.hintH)) {
-              throw createSkipError(`Skipped (XML ${job.hintW}x${job.hintH} > ${state.debug.maxDim})`);
+              throw createSkipError(`Skipped (XML ${job.hintW}x${job.hintH} > ${effectiveMaxDim()})`);
             }
 
             updateDebugHud('fetch', `${job.hintW || '?'}x${job.hintH || '?'}`, job.url);
@@ -1651,7 +1660,7 @@
                 (job.hintW > 0 && job.hintH > 0 ? { width: job.hintW, height: job.hintH } : null);
               const dimLabel = dims ? `${dims.width}x${dims.height}` : '?x?';
               if (dims && isOverMaxDim(dims.width, dims.height)) {
-                throw createSkipError(`Skipped (>maxDim ${state.debug.maxDim}): ${dimLabel}`);
+                throw createSkipError(`Skipped (>maxDim ${effectiveMaxDim()}): ${dimLabel}`);
               }
               if (state.debug.decodeDelayMs > 0) {
                 updateDebugHud('wait-raw', dimLabel, job.url);
